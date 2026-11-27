@@ -1,18 +1,18 @@
-
 [general]
 name=GeoRuralSC
 qgisMinimumVersion=3.44
-description=Inteligência Territorial Rural
-version=1.0.2
+description=Rural Territorial Intelligence - Inteligência Territorial Rural
+version=1.0.3
 author=Letícia Nery Rodrigues
 email=leticianeryro@gmail.com
-about=Complemento QGIS para análise territorial rural integrada de dados do CAR, SIGEF e IBGE em Santa Catarina. Permite consultar imóveis rurais, realizar análises espaciais, identificar possíveis confrontantes e gerar relatórios técnicos.
+about=QGIS plugin for integrated rural territorial analysis using CAR, SIGEF and IBGE datasets in Santa Catarina, Brazil. It supports rural property identification, spatial analysis, identification of potential neighboring properties and technical report generation. Complemento QGIS para análise territorial rural integrada de dados do CAR, SIGEF e IBGE em Santa Catarina. Permite consultar imóveis rurais, realizar análises espaciais, identificar possíveis confrontantes e gerar relatórios técnicos.
 category=Vector
 icon=icone_georuralsc.png
 experimental=True
 deprecated=False
-tags=CAR,SIGEF,IBGE,agrimensura,geoprocessamento,análise territorial,Santa Catarina
+tags=CAR,SIGEF,IBGE,agrimensura,geoprocessamento,análise territorial,Santa Catarina,land surveying,rural properties,GIS
 homepage=https://github.com/leticianery193/GeoRural-SC
 tracker=https://github.com/leticianery193/GeoRural-SC/issues
 repository=https://github.com/leticianery193/GeoRural-SC
 hasProcessingProvider=False
+changelog=Version 1.0.3 - Bilingual metadata and inclusion of the GPL-3.0 license in the installation package.
