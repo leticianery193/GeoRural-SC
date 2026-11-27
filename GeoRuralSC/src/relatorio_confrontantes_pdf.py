@@ -58,7 +58,7 @@ _PADRAO_SET3 = (
     "horizontal",
     "vertical",
 )
-_FONTE_TITULO = QFont("Arial", 16, QFont.Bold)
+_FONTE_TITULO = QFont("Arial", 16, QFont.Weight.Bold)
 _FONTE_SUBTITULO = QFont("Arial", 9)
 _FONTE_TEXTO = QFont("Arial", 8)
 _FONTE_TABELA = QFont("Arial", 7)
@@ -200,13 +200,13 @@ def _adicionar_label(
     fonte=None,
     cor=None,
     fundo=None,
-    alinhamento_horizontal=Qt.AlignLeft,
+    alinhamento_horizontal=Qt.AlignmentFlag.AlignLeft,
     pagina=None,
     html_mode=False,
 ):
     label = QgsLayoutItemLabel(layout)
     if html_mode:
-        label.setMode(QgsLayoutItemLabel.ModeHtml)
+        label.setMode(QgsLayoutItemLabel.Mode.ModeHtml)
         texto = (
             '<div style="font-family:Arial; font-size:{}pt; color:{}; '
             'font-weight:{}; line-height:115%; white-space:normal;">'
@@ -221,7 +221,7 @@ def _adicionar_label(
     label.setFont(fonte or _FONTE_TEXTO)
     label.setFontColor(cor or _COR_TEXTO)
     label.setHAlign(alinhamento_horizontal)
-    label.setVAlign(Qt.AlignVCenter)
+    label.setVAlign(Qt.AlignmentFlag.AlignVCenter)
     label.setMargin(1.0)
     if fundo is not None:
         label.setBackgroundEnabled(True)
@@ -319,7 +319,7 @@ def _criar_camada_rotulos(registros, crs):
     configuracao.displayAll = True
     configuracao.obstacle = False
     formato = QgsTextFormat()
-    formato.setFont(QFont("Arial", 9, QFont.Bold))
+    formato.setFont(QFont("Arial", 9, QFont.Weight.Bold))
     formato.setSize(9)
     formato.setColor(QColor("#1F2933"))
     contorno = QgsTextBufferSettings()
@@ -505,7 +505,7 @@ def _adicionar_cabecalho(layout, projeto, numero, total_paginas, titulo, pagina)
         7,
         277,
         10,
-        QFont("Arial", 15, QFont.Bold),
+        QFont("Arial", 15, QFont.Weight.Bold),
         pagina=pagina,
     )
     nome_projeto = _nome_projeto_amigavel(projeto)
@@ -555,7 +555,7 @@ def _adicionar_legenda(layout, preparados, crs, pagina):
         46,
         65,
         8,
-        QFont("Arial", 10, QFont.Bold),
+        QFont("Arial", 10, QFont.Weight.Bold),
         pagina=pagina,
     )
     _adicionar_label(
@@ -588,10 +588,10 @@ def _adicionar_legenda(layout, preparados, crs, pagina):
             y,
             12,
             7,
-            QFont("Arial", 7, QFont.Bold),
+            QFont("Arial", 7, QFont.Weight.Bold),
             fundo=registro["cor"],
             pagina=pagina,
-            alinhamento_horizontal=Qt.AlignHCenter,
+            alinhamento_horizontal=Qt.AlignmentFlag.AlignHCenter,
         )
         item = registro["item"]
         identificador = _texto(item.get("identificador"), "")
@@ -626,10 +626,10 @@ def _adicionar_legenda(layout, preparados, crs, pagina):
 def _adicionar_escala_e_norte(layout, mapa, pagina):
     norte = QgsLayoutItemLabel(layout)
     norte.setText("N\n↑")
-    norte.setFont(QFont("Arial", 12, QFont.Bold))
+    norte.setFont(QFont("Arial", 12, QFont.Weight.Bold))
     norte.setFontColor(_COR_TEXTO)
-    norte.setHAlign(Qt.AlignHCenter)
-    norte.setVAlign(Qt.AlignVCenter)
+    norte.setHAlign(Qt.AlignmentFlag.AlignHCenter)
+    norte.setVAlign(Qt.AlignmentFlag.AlignVCenter)
     norte.setMargin(1)
     norte.setBackgroundEnabled(True)
     norte.setBackgroundColor(QColor(255, 255, 255, 220))
@@ -836,7 +836,7 @@ def _adicionar_tabela_resultados(
             y_inicio,
             largura,
             altura_cabecalho,
-            QFont("Arial", 7, QFont.Bold),
+            QFont("Arial", 7, QFont.Weight.Bold),
             QColor("#FFFFFF"),
             QColor("#394A52"),
             pagina=pagina,
@@ -898,7 +898,7 @@ def _adicionar_identificadores(
         29,
         277,
         9,
-        QFont("Arial", 10, QFont.Bold),
+        QFont("Arial", 10, QFont.Weight.Bold),
         pagina=pagina,
     )
     y = 39
@@ -950,7 +950,7 @@ def _adicionar_identificadores(
             y,
             277,
             9,
-            QFont("Arial", 10, QFont.Bold),
+            QFont("Arial", 10, QFont.Weight.Bold),
             pagina=pagina,
         )
         y += 12
@@ -1287,7 +1287,7 @@ def gerar_relatorio_confrontantes_pdf(
                 28,
                 277,
                 8,
-                QFont("Arial", 10, QFont.Bold),
+                QFont("Arial", 10, QFont.Weight.Bold),
                 pagina=pagina,
             )
         _adicionar_tabela_resultados(
@@ -1348,12 +1348,12 @@ def gerar_relatorio_confrontantes_pdf(
     configuracoes.forceVectorOutput = False
     configuracoes.textRenderFormat = Qgis.TextRenderFormat.AlwaysText
     resultado_exportacao = exportador.exportToPdf(caminho, configuracoes)
-    if resultado_exportacao != QgsLayoutExporter.Success:
+    if resultado_exportacao != QgsLayoutExporter.ExportResult.Success:
         mensagens = {
-            QgsLayoutExporter.FileError: "erro ao gravar o arquivo",
-            QgsLayoutExporter.MemoryError: "memória insuficiente",
-            QgsLayoutExporter.PrintError: "erro ao renderizar o layout",
-            QgsLayoutExporter.SvgLayerError: "erro ao renderizar camadas",
+            QgsLayoutExporter.ExportResult.FileError: "erro ao gravar o arquivo",
+            QgsLayoutExporter.ExportResult.MemoryError: "memória insuficiente",
+            QgsLayoutExporter.ExportResult.PrintError: "erro ao renderizar o layout",
+            QgsLayoutExporter.ExportResult.SvgLayerError: "erro ao renderizar camadas",
         }
         raise RuntimeError(
             "A exportação PDF falhou: {} (código {}).".format(

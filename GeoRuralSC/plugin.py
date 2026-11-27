@@ -1,3 +1,4 @@
+from qgis.core import Qgis
 import os
 
 from qgis.PyQt.QtGui import QIcon
@@ -91,7 +92,7 @@ class GeoRuralSCPlugin:
                 "A camada '{}' não contém os campos necessários: {}."
                 .format(nome_camada, ", ".join(ausentes))
             )
-        if poligonal and camada.geometryType() != QgsWkbTypes.PolygonGeometry:
+        if poligonal and camada.geometryType() != Qgis.GeometryType.Polygon:
             raise ValueError(
                 "A camada '{}' precisa conter geometrias poligonais."
                 .format(nome_camada)
@@ -169,10 +170,10 @@ class GeoRuralSCPlugin:
                                 chave.upper(),
                                 caminho_atual,
                             ),
-                            QMessageBox.Yes | QMessageBox.No,
-                            QMessageBox.Yes,
+                            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                            QMessageBox.StandardButton.Yes,
                         )
-                        if resposta == QMessageBox.Yes:
+                        if resposta == QMessageBox.StandardButton.Yes:
                             caminho = caminho_atual
                         else:
                             caminho = self._selecionar_arquivo(

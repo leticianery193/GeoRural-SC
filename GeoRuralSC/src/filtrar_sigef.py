@@ -1,3 +1,4 @@
+from qgis.core import Qgis
 import re
 
 from qgis.core import QgsFeatureRequest, QgsVectorLayer
@@ -73,7 +74,7 @@ def listar_codigos_municipio(camada, subset_base=None):
     try:
         campos = camada.fields()
         requisicao = QgsFeatureRequest()
-        requisicao.setFlags(QgsFeatureRequest.NoGeometry)
+        requisicao.setFlags(Qgis.FeatureRequestFlag.NoGeometry)
         requisicao.setSubsetOfAttributes([_CAMPO_MUNICIPIO], campos)
         for feicao in camada.getFeatures(requisicao):
             valor = feicao.attribute(_CAMPO_MUNICIPIO)
@@ -181,7 +182,7 @@ def validar_correspondencia_codigos(camada, municipios):
 def _contar_status(camada):
     campos = camada.fields()
     requisicao = QgsFeatureRequest()
-    requisicao.setFlags(QgsFeatureRequest.NoGeometry)
+    requisicao.setFlags(Qgis.FeatureRequestFlag.NoGeometry)
     requisicao.setSubsetOfAttributes([_CAMPO_STATUS], campos)
 
     contagens = {}

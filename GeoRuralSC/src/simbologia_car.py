@@ -1,3 +1,4 @@
+from qgis.core import Qgis
 from qgis.core import (
     QgsFillSymbol,
     QgsRuleBasedRenderer,
@@ -41,7 +42,7 @@ def aplicar_simbologia_car(camada):
         print("Erro: é necessária uma camada vetorial válida.")
         return False
 
-    if camada.geometryType() != QgsWkbTypes.PolygonGeometry:
+    if camada.geometryType() != Qgis.GeometryType.Polygon:
         print("Erro: a camada AREA_IMOVEL precisa conter polígonos.")
         return False
 

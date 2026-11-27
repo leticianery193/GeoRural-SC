@@ -706,7 +706,7 @@ class FerramentaSelecionarImovelAnalise(QgsMapToolIdentify):
         self.ao_erro = ao_erro
 
     def canvasReleaseEvent(self, evento):
-        if evento.button() != Qt.LeftButton:
+        if evento.button() != Qt.MouseButton.LeftButton:
             return
         try:
             disponivel = (
@@ -728,7 +728,7 @@ class FerramentaSelecionarImovelAnalise(QgsMapToolIdentify):
                 evento.x(),
                 evento.y(),
                 [self.camada_car],
-                QgsMapToolIdentify.TopDownAll,
+                QgsMapToolIdentify.IdentifyMode.TopDownAll,
             )
             feicoes = [
                 resultado.mFeature
@@ -761,7 +761,7 @@ class DestaqueParcelasAnalise:
     def __init__(self, canvas):
         self.destaque_car = QgsRubberBand(
             canvas,
-            QgsWkbTypes.PolygonGeometry,
+            Qgis.GeometryType.Polygon,
         )
         self.destaque_car.setColor(QColor("#432307"))
         self.destaque_car.setFillColor(QColor(255, 210, 80, 90))
@@ -769,7 +769,7 @@ class DestaqueParcelasAnalise:
         self.destaque_car.hide()
         self.destaque_sigef = QgsRubberBand(
             canvas,
-            QgsWkbTypes.PolygonGeometry,
+            Qgis.GeometryType.Polygon,
         )
         self.destaque_sigef.setColor(QColor("#235D9F"))
         self.destaque_sigef.setFillColor(QColor(73, 125, 184, 70))
@@ -777,7 +777,7 @@ class DestaqueParcelasAnalise:
         self.destaque_sigef.hide()
         self.destaque_intersecao = QgsRubberBand(
             canvas,
-            QgsWkbTypes.PolygonGeometry,
+            Qgis.GeometryType.Polygon,
         )
         self.destaque_intersecao.setColor(QColor("#D32F2F"))
         self.destaque_intersecao.setFillColor(QColor(211, 47, 47, 110))
@@ -785,21 +785,21 @@ class DestaqueParcelasAnalise:
         self.destaque_intersecao.hide()
         self.destaque_contato_linear = QgsRubberBand(
             canvas,
-            QgsWkbTypes.LineGeometry,
+            Qgis.GeometryType.Line,
         )
         self.destaque_contato_linear.setColor(QColor("#D32F2F"))
         self.destaque_contato_linear.setWidth(4)
         self.destaque_contato_linear.hide()
         self.destaque_contato_pontual = QgsRubberBand(
             canvas,
-            QgsWkbTypes.PointGeometry,
+            Qgis.GeometryType.Point,
         )
         self.destaque_contato_pontual.setColor(QColor("#D32F2F"))
         self.destaque_contato_pontual.setWidth(5)
         self.destaque_contato_pontual.hide()
 
     def mostrar_imovel_car(self, camada_car, feicao):
-        self.destaque_car.reset(QgsWkbTypes.PolygonGeometry)
+        self.destaque_car.reset(Qgis.GeometryType.Polygon)
         geometria = feicao.geometry()
         if geometria is None or geometria.isNull() or geometria.isEmpty():
             return
@@ -834,17 +834,17 @@ class DestaqueParcelasAnalise:
         banda.show()
 
     def limpar_parcelas(self):
-        self.destaque_sigef.reset(QgsWkbTypes.PolygonGeometry)
+        self.destaque_sigef.reset(Qgis.GeometryType.Polygon)
         self.destaque_sigef.hide()
-        self.destaque_intersecao.reset(QgsWkbTypes.PolygonGeometry)
+        self.destaque_intersecao.reset(Qgis.GeometryType.Polygon)
         self.destaque_intersecao.hide()
-        self.destaque_contato_linear.reset(QgsWkbTypes.LineGeometry)
+        self.destaque_contato_linear.reset(Qgis.GeometryType.Line)
         self.destaque_contato_linear.hide()
-        self.destaque_contato_pontual.reset(QgsWkbTypes.PointGeometry)
+        self.destaque_contato_pontual.reset(Qgis.GeometryType.Point)
         self.destaque_contato_pontual.hide()
 
     def limpar(self):
-        self.destaque_car.reset(QgsWkbTypes.PolygonGeometry)
+        self.destaque_car.reset(Qgis.GeometryType.Polygon)
         self.destaque_car.hide()
         self.limpar_parcelas()
 

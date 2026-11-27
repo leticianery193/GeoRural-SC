@@ -1,3 +1,4 @@
+from qgis.core import Qgis
 import json
 import os
 import unicodedata
@@ -149,7 +150,7 @@ def listar_municipios_ibge(camada):
     _validar_camada(camada)
     campos = camada.fields()
     requisicao = QgsFeatureRequest()
-    requisicao.setFlags(QgsFeatureRequest.NoGeometry)
+    requisicao.setFlags(Qgis.FeatureRequestFlag.NoGeometry)
     requisicao.setSubsetOfAttributes(list(_CAMPOS), campos)
 
     municipios = {}

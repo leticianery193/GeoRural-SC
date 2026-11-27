@@ -1,3 +1,4 @@
+from qgis.core import Qgis
 import csv
 import importlib.util
 import math
@@ -269,7 +270,7 @@ def _obter_municipios_estaduais():
         )
 
     requisicao = QgsFeatureRequest()
-    requisicao.setFlags(QgsFeatureRequest.NoGeometry)
+    requisicao.setFlags(Qgis.FeatureRequestFlag.NoGeometry)
     requisicao.setSubsetOfAttributes(
         ["municipio"],
         camada.fields(),
@@ -348,7 +349,7 @@ def _limpar_confrontantes_destruidos(estado):
         ferramenta.deleteLater()
     for banda in bandas:
         try:
-            banda.reset(QgsWkbTypes.PolygonGeometry)
+            banda.reset(Qgis.GeometryType.Polygon)
             banda.deleteLater()
         except RuntimeError:
             continue
@@ -859,7 +860,7 @@ class _FerramentaSelecionarOrigemConfrontantes(QgsMapToolIdentify):
         self.ao_erro = ao_erro
 
     def canvasReleaseEvent(self, evento):
-        if evento.button() != Qt.LeftButton:
+        if evento.button() != Qt.MouseButton.LeftButton:
             return
         try:
             if (
@@ -873,7 +874,7 @@ class _FerramentaSelecionarOrigemConfrontantes(QgsMapToolIdentify):
                 evento.x(),
                 evento.y(),
                 [self.camada],
-                QgsMapToolIdentify.TopDownAll,
+                QgsMapToolIdentify.IdentifyMode.TopDownAll,
             )
             feicoes = [
                 resultado.mFeature
@@ -906,7 +907,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.setObjectName(_OBJECT_NAME)
         self.setAllowedAreas(
-            Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea
+            Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea
         )
         self.setMinimumWidth(300)
         self.iface = None
@@ -979,9 +980,9 @@ class GeoCARPainel(QDockWidget):
 
         scroll_area = QScrollArea(self)
         scroll_area.setWidgetResizable(True)
-        scroll_area.setFrameShape(QFrame.NoFrame)
-        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
 
         conteudo = QWidget()
         layout = QVBoxLayout(conteudo)
@@ -1036,7 +1037,7 @@ class GeoCARPainel(QDockWidget):
     def _criar_cabecalho():
         cabecalho = QFrame()
         cabecalho.setObjectName("cabecalhoGeoCAR")
-        cabecalho.setAttribute(Qt.WA_StyledBackground, True)
+        cabecalho.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         cabecalho.setStyleSheet("background-color: #432307;")
         layout = QHBoxLayout(cabecalho)
         layout.setContentsMargins(12, 8, 12, 8)
@@ -1076,7 +1077,7 @@ class GeoCARPainel(QDockWidget):
             grade.addWidget(QLabel(rotulo), linha, 0)
             texto = QLabel(valor)
             texto.setWordWrap(True)
-            texto.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            texto.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             grade.addWidget(texto, linha, 1)
         layout.addLayout(grade)
 
@@ -1090,14 +1091,14 @@ class GeoCARPainel(QDockWidget):
 
         self.seletor_municipio_sigef = QComboBox()
         self.seletor_municipio_sigef.setEditable(True)
-        self.seletor_municipio_sigef.setInsertPolicy(QComboBox.NoInsert)
+        self.seletor_municipio_sigef.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.seletor_municipio_sigef.addItem(
             "Carregue as parcelas para listar municípios",
             None,
         )
         completador = QCompleter(self.seletor_municipio_sigef)
-        completador.setCaseSensitivity(Qt.CaseInsensitive)
-        completador.setFilterMode(Qt.MatchContains)
+        completador.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        completador.setFilterMode(Qt.MatchFlag.MatchContains)
         self.seletor_municipio_sigef.setCompleter(completador)
         self.seletor_municipio_sigef.setEnabled(False)
         self.seletor_municipio_sigef.setToolTip(
@@ -1137,7 +1138,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.status_sigef.setWordWrap(True)
         self.status_sigef.setTextInteractionFlags(
-            Qt.TextSelectableByMouse
+            Qt.TextInteractionFlag.TextSelectableByMouse
         )
         layout.addWidget(self.status_sigef)
 
@@ -1176,7 +1177,7 @@ class GeoCARPainel(QDockWidget):
             ficha.addWidget(QLabel(rotulo + ":"), linha, 0)
             valor = QLabel("Não informado")
             valor.setWordWrap(True)
-            valor.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            valor.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             ficha.addWidget(valor, linha, 1)
             self.valores_ficha_sigef[campo] = valor
         layout.addLayout(ficha)
@@ -1205,14 +1206,14 @@ class GeoCARPainel(QDockWidget):
 
         self.seletor_municipio_analise = QComboBox()
         self.seletor_municipio_analise.setEditable(True)
-        self.seletor_municipio_analise.setInsertPolicy(QComboBox.NoInsert)
+        self.seletor_municipio_analise.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.seletor_municipio_analise.addItem(
             "Abra a aba para carregar municípios IBGE",
             None,
         )
         completador = QCompleter(self.seletor_municipio_analise)
-        completador.setCaseSensitivity(Qt.CaseInsensitive)
-        completador.setFilterMode(Qt.MatchContains)
+        completador.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        completador.setFilterMode(Qt.MatchFlag.MatchContains)
         self.seletor_municipio_analise.setCompleter(completador)
         self.seletor_municipio_analise.setEnabled(False)
         self.seletor_municipio_analise.currentIndexChanged.connect(
@@ -1261,7 +1262,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.status_analise.setWordWrap(True)
         self.status_analise.setTextInteractionFlags(
-            Qt.TextSelectableByMouse
+            Qt.TextInteractionFlag.TextSelectableByMouse
         )
         layout.addWidget(self.status_analise)
 
@@ -1270,7 +1271,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.resumo_diagnostico_analise.setWordWrap(True)
         self.resumo_diagnostico_analise.setTextInteractionFlags(
-            Qt.TextSelectableByMouse
+            Qt.TextInteractionFlag.TextSelectableByMouse
         )
         layout.addWidget(self.resumo_diagnostico_analise)
 
@@ -1279,7 +1280,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.identificador_car_analise.setWordWrap(True)
         self.identificador_car_analise.setTextInteractionFlags(
-            Qt.TextSelectableByMouse
+            Qt.TextInteractionFlag.TextSelectableByMouse
         )
         layout.addWidget(self.identificador_car_analise)
 
@@ -1301,10 +1302,10 @@ class GeoCARPainel(QDockWidget):
             )
         )
         self.tabela_intersecoes.setEditTriggers(
-            QTableWidget.NoEditTriggers
+            QTableWidget.EditTrigger.NoEditTriggers
         )
         self.tabela_intersecoes.setSelectionBehavior(
-            QTableWidget.SelectRows
+            QTableWidget.SelectionBehavior.SelectRows
         )
         self.tabela_intersecoes.setWordWrap(True)
         self.tabela_intersecoes.setMinimumHeight(130)
@@ -1380,7 +1381,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.identificador_origem_confrontantes.setWordWrap(True)
         self.identificador_origem_confrontantes.setTextInteractionFlags(
-            Qt.TextSelectableByMouse
+            Qt.TextInteractionFlag.TextSelectableByMouse
         )
         layout.addWidget(self.identificador_origem_confrontantes)
 
@@ -1392,7 +1393,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.identificador_candidata_confrontantes.setWordWrap(True)
         self.identificador_candidata_confrontantes.setTextInteractionFlags(
-            Qt.TextSelectableByMouse
+            Qt.TextInteractionFlag.TextSelectableByMouse
         )
         layout.addWidget(self.identificador_candidata_confrontantes)
 
@@ -1405,7 +1406,7 @@ class GeoCARPainel(QDockWidget):
         )
         layout.addWidget(self.botao_detalhes_confrontante)
         self.painel_detalhes_confrontante = QFrame()
-        self.painel_detalhes_confrontante.setFrameShape(QFrame.StyledPanel)
+        self.painel_detalhes_confrontante.setFrameShape(QFrame.Shape.StyledPanel)
         layout_detalhes = QVBoxLayout(self.painel_detalhes_confrontante)
         layout_detalhes.setContentsMargins(8, 6, 8, 6)
         layout_detalhes.setSpacing(4)
@@ -1414,7 +1415,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.detalhes_origem_confrontantes.setWordWrap(True)
         self.detalhes_origem_confrontantes.setTextInteractionFlags(
-            Qt.TextSelectableByMouse
+            Qt.TextInteractionFlag.TextSelectableByMouse
         )
         layout_detalhes.addWidget(self.detalhes_origem_confrontantes)
         self.detalhes_candidata_confrontantes = QLabel(
@@ -1422,7 +1423,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.detalhes_candidata_confrontantes.setWordWrap(True)
         self.detalhes_candidata_confrontantes.setTextInteractionFlags(
-            Qt.TextSelectableByMouse
+            Qt.TextInteractionFlag.TextSelectableByMouse
         )
         layout_detalhes.addWidget(self.detalhes_candidata_confrontantes)
         layout.addWidget(self.painel_detalhes_confrontante)
@@ -1478,7 +1479,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.status_confrontantes.setWordWrap(True)
         self.status_confrontantes.setTextInteractionFlags(
-            Qt.TextSelectableByMouse
+            Qt.TextInteractionFlag.TextSelectableByMouse
         )
         layout.addWidget(self.status_confrontantes)
 
@@ -1489,7 +1490,7 @@ class GeoCARPainel(QDockWidget):
         amostra_origem.setStyleSheet(
             "background-color: transparent; border: 2px solid #886D4B;"
         )
-        linha_origem.addWidget(amostra_origem, 0, Qt.AlignTop)
+        linha_origem.addWidget(amostra_origem, 0, Qt.AlignmentFlag.AlignTop)
         texto_origem = QLabel(
             "<b>MARROM — IMÓVEL ANALISADO</b><br>"
             "Imóvel CAR ou parcela SIGEF selecionado para iniciar a consulta."
@@ -1551,7 +1552,7 @@ class GeoCARPainel(QDockWidget):
         linha_cores = QHBoxLayout()
         for indice, cor in enumerate(cores_set3, 1):
             amostra = QLabel("{:02d}".format(indice))
-            amostra.setAlignment(Qt.AlignCenter)
+            amostra.setAlignment(Qt.AlignmentFlag.AlignCenter)
             amostra.setFixedSize(28, 17)
             amostra.setStyleSheet(
                 "background-color: {}; color: #263238; "
@@ -1590,7 +1591,7 @@ class GeoCARPainel(QDockWidget):
         self.detalhes_tecnicos_confrontantes = QLabel()
         self.detalhes_tecnicos_confrontantes.setWordWrap(True)
         self.detalhes_tecnicos_confrontantes.setTextInteractionFlags(
-            Qt.TextSelectableByMouse
+            Qt.TextInteractionFlag.TextSelectableByMouse
         )
         self.detalhes_tecnicos_confrontantes.setStyleSheet(
             "font-size: 9px;"
@@ -1611,23 +1612,23 @@ class GeoCARPainel(QDockWidget):
             )
         )
         self.tabela_confrontantes.setEditTriggers(
-            QTableWidget.NoEditTriggers
+            QTableWidget.EditTrigger.NoEditTriggers
         )
         self.tabela_confrontantes.setSelectionBehavior(
-            QTableWidget.SelectRows
+            QTableWidget.SelectionBehavior.SelectRows
         )
         self.tabela_confrontantes.setSelectionMode(
-            QTableWidget.SingleSelection
+            QTableWidget.SelectionMode.SingleSelection
         )
         self.tabela_confrontantes.setWordWrap(True)
         self.tabela_confrontantes.setMinimumHeight(180)
         self.tabela_confrontantes.setAlternatingRowColors(True)
         self.tabela_confrontantes.verticalHeader().hide()
         self.tabela_confrontantes.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarAsNeeded
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
         )
         self.tabela_confrontantes.horizontalHeader().setSectionResizeMode(
-            QHeaderView.Interactive
+            QHeaderView.ResizeMode.Interactive
         )
         larguras_minimas = (52, 82, 112, 82, 48, 112, 96)
         for coluna, largura in enumerate(larguras_minimas):
@@ -1679,7 +1680,7 @@ class GeoCARPainel(QDockWidget):
             grade.addWidget(QLabel(rotulo), linha, 0)
             valor = QLabel("Não disponível")
             valor.setWordWrap(True)
-            valor.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            valor.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             grade.addWidget(valor, linha, 1)
             self.valores_metadados[campo] = valor
 
@@ -1691,7 +1692,7 @@ class GeoCARPainel(QDockWidget):
         layout_hash.setSpacing(6)
         self.valor_sha256 = QLabel("Não registrado")
         self.valor_sha256.setWordWrap(True)
-        self.valor_sha256.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.valor_sha256.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout_hash.addWidget(self.valor_sha256, 1)
         self.botao_copiar_sha256 = QPushButton("Copiar SHA-256")
         self.botao_copiar_sha256.setEnabled(False)
@@ -1721,7 +1722,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.resultado_verificacao_atualizacao.setWordWrap(True)
         self.resultado_verificacao_atualizacao.setTextInteractionFlags(
-            Qt.TextSelectableByMouse
+            Qt.TextInteractionFlag.TextSelectableByMouse
         )
         layout.addWidget(self.resultado_verificacao_atualizacao)
 
@@ -1737,7 +1738,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.resultado_verificacao_integridade.setWordWrap(True)
         self.resultado_verificacao_integridade.setTextInteractionFlags(
-            Qt.TextSelectableByMouse
+            Qt.TextInteractionFlag.TextSelectableByMouse
         )
         layout.addWidget(self.resultado_verificacao_integridade)
 
@@ -2764,11 +2765,11 @@ class GeoCARPainel(QDockWidget):
             "",
             "Arquivos CSV (*.csv)",
         )
-        dialogo.setAcceptMode(QFileDialog.AcceptSave)
-        dialogo.setFileMode(QFileDialog.AnyFile)
+        dialogo.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+        dialogo.setFileMode(QFileDialog.FileMode.AnyFile)
         dialogo.setDefaultSuffix("csv")
-        dialogo.setOption(QFileDialog.DontConfirmOverwrite, True)
-        if dialogo.exec_() != QFileDialog.Accepted:
+        dialogo.setOption(QFileDialog.Option.DontConfirmOverwrite, True)
+        if dialogo.exec() != QFileDialog.DialogCode.Accepted:
             return None
         arquivos = dialogo.selectedFiles()
         if not arquivos:
@@ -2781,10 +2782,10 @@ class GeoCARPainel(QDockWidget):
                 self,
                 "Confirmar substituição",
                 "O arquivo já existe. Deseja substituí-lo?",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
             )
-            if resposta != QMessageBox.Yes:
+            if resposta != QMessageBox.StandardButton.Yes:
                 return None
         return caminho
 
@@ -2795,11 +2796,11 @@ class GeoCARPainel(QDockWidget):
             "",
             "Documento PDF (*.pdf)",
         )
-        dialogo.setAcceptMode(QFileDialog.AcceptSave)
-        dialogo.setFileMode(QFileDialog.AnyFile)
+        dialogo.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+        dialogo.setFileMode(QFileDialog.FileMode.AnyFile)
         dialogo.setDefaultSuffix("pdf")
-        dialogo.setOption(QFileDialog.DontConfirmOverwrite, True)
-        if dialogo.exec_() != QFileDialog.Accepted:
+        dialogo.setOption(QFileDialog.Option.DontConfirmOverwrite, True)
+        if dialogo.exec() != QFileDialog.DialogCode.Accepted:
             return None
         arquivos = dialogo.selectedFiles()
         if not arquivos:
@@ -2812,10 +2813,10 @@ class GeoCARPainel(QDockWidget):
                 self,
                 "Confirmar substituição",
                 "O arquivo PDF já existe. Deseja substituí-lo?",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
             )
-            if resposta != QMessageBox.Yes:
+            if resposta != QMessageBox.StandardButton.Yes:
                 return None
         return caminho
 
@@ -3371,7 +3372,7 @@ class GeoCARPainel(QDockWidget):
             "Carregando explicitamente as camadas necessárias: {}."
             .format(", ".join(faltantes))
         )
-        QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+        QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
         if not self._camada_confrontantes_disponivel(self.camada_car):
             self._recuperar_camada_estadual()
             if not self._camada_confrontantes_disponivel(self.camada_car):
@@ -3827,7 +3828,7 @@ class GeoCARPainel(QDockWidget):
 
     def _limpar_destaques_confrontantes(self):
         for banda in self._destaques_confrontantes.values():
-            banda.reset(QgsWkbTypes.PolygonGeometry)
+            banda.reset(Qgis.GeometryType.Polygon)
             banda.hide()
         self.identificador_candidata_confrontantes.setText(
             "Resultado selecionado: nenhum"
@@ -3839,7 +3840,7 @@ class GeoCARPainel(QDockWidget):
     def _limpar_destaque_candidata_confrontante(self):
         banda = self._destaques_confrontantes.get("candidata")
         if banda is not None:
-            banda.reset(QgsWkbTypes.PolygonGeometry)
+            banda.reset(Qgis.GeometryType.Polygon)
             banda.hide()
         self.identificador_candidata_confrontantes.setText(
             "Resultado selecionado: nenhum"
@@ -3854,22 +3855,22 @@ class GeoCARPainel(QDockWidget):
         canvas = self.iface.mapCanvas()
         origem = QgsRubberBand(
             canvas,
-            QgsWkbTypes.PolygonGeometry,
+            Qgis.GeometryType.Polygon,
         )
         origem.setColor(QColor("#886D4B"))
         origem.setFillColor(QColor(0, 0, 0, 0))
-        origem.setBrushStyle(Qt.NoBrush)
-        origem.setLineStyle(Qt.SolidLine)
+        origem.setBrushStyle(Qt.BrushStyle.NoBrush)
+        origem.setLineStyle(Qt.PenStyle.SolidLine)
         origem.setWidth(2)
         origem.setZValue(1000)
         candidata = QgsRubberBand(
             canvas,
-            QgsWkbTypes.PolygonGeometry,
+            Qgis.GeometryType.Polygon,
         )
         candidata.setColor(QColor("#3D8290"))
         candidata.setFillColor(QColor(0, 0, 0, 0))
-        candidata.setBrushStyle(Qt.NoBrush)
-        candidata.setLineStyle(Qt.SolidLine)
+        candidata.setBrushStyle(Qt.BrushStyle.NoBrush)
+        candidata.setLineStyle(Qt.PenStyle.SolidLine)
         candidata.setWidth(2.5)
         candidata.setZValue(1001)
         self._destaques_confrontantes = {
@@ -3961,7 +3962,7 @@ class GeoCARPainel(QDockWidget):
             self.progresso_confrontantes.setValue(min(atual, total))
         else:
             self.progresso_confrontantes.setRange(0, 0)
-        QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+        QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
 
     def _analisar_confrontantes(self):
         origem = self._origem_confrontantes
@@ -3991,7 +3992,7 @@ class GeoCARPainel(QDockWidget):
             "se necessário e reutilizado enquanto o painel permanecer "
             "aberto."
         )
-        QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+        QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
         try:
             if self._analisador_confrontantes is None:
                 classe_analisador = (
@@ -5065,13 +5066,13 @@ class GeoCARPainel(QDockWidget):
                 valor.setClearButtonEnabled(False)
                 valor.setMinimumWidth(0)
                 valor.setSizePolicy(
-                    QSizePolicy.Expanding,
-                    QSizePolicy.Fixed,
+                    QSizePolicy.Policy.Expanding,
+                    QSizePolicy.Policy.Fixed,
                 )
             elif isinstance(valor, QLabel):
                 valor.setWordWrap(True)
                 valor.setTextInteractionFlags(
-                    Qt.TextSelectableByMouse
+                    Qt.TextInteractionFlag.TextSelectableByMouse
                 )
             linha.addWidget(nome)
             linha.addWidget(valor, 1)
@@ -5338,7 +5339,7 @@ class GeoCARPainel(QDockWidget):
         if isinstance(valor, (datetime, date)):
             return valor.strftime("%d/%m/%Y")
 
-        data = QDate.fromString(str(valor).strip(), Qt.ISODate)
+        data = QDate.fromString(str(valor).strip(), Qt.DateFormat.ISODate)
         if data.isValid():
             return data.toString("dd/MM/yyyy")
         return "Data inválida"
@@ -5382,7 +5383,7 @@ class GeoCARPainel(QDockWidget):
             self._destaque_parcelas_analise = None
         self._estado_destaque_analise.clear()
         for banda in self._destaques_confrontantes.values():
-            banda.reset(QgsWkbTypes.PolygonGeometry)
+            banda.reset(Qgis.GeometryType.Polygon)
             banda.hide()
             banda.deleteLater()
         self._destaques_confrontantes.clear()
@@ -5585,7 +5586,7 @@ class GeoCARPainel(QDockWidget):
         condicao_aguardando = "aguardando análise".casefold()
 
         requisicao = QgsFeatureRequest()
-        requisicao.setFlags(QgsFeatureRequest.NoGeometry)
+        requisicao.setFlags(Qgis.FeatureRequestFlag.NoGeometry)
         requisicao.setSubsetOfAttributes(
             ["ind_status", "des_condic"],
             campos,
@@ -5776,7 +5777,7 @@ def abrir_painel_geocar(iface):
     if painel is None:
         painel = GeoCARPainel(janela_principal)
         painel.destroyed.connect(_limpar_referencia_painel)
-        iface.addDockWidget(Qt.RightDockWidgetArea, painel)
+        iface.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, painel)
 
     painel.iface = iface
     painel._recuperar_camada_estadual()

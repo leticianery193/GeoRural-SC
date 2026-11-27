@@ -4,7 +4,7 @@ import re
 import socket
 from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from http.client import HTTPSConnection, HTTPException
 
 
 _URL_ATUALIZACAO = (
@@ -71,18 +71,21 @@ def _resultado(
 
 
 def _consultar_data_portal(timeout):
-    requisicao = Request(
-        _URL_ATUALIZACAO,
-        headers={"Accept": "application/json"},
-        method="GET",
-    )
-    with urlopen(requisicao, timeout=timeout) as resposta:
-        status = getattr(resposta, "status", 200)
-        if status != 200:
-            raise ValueError(
-                "O portal respondeu com HTTP {}.".format(status)
-            )
-        conteudo = resposta.read(_TAMANHO_MAXIMO_RESPOSTA + 1)
+    # HTTPS com host fixo, validação TLS padrão e sem seguir redirecionamentos.
+    conexao = HTTPSConnection("consulta.car.gov.br", timeout=timeout)
+    try:
+        conexao.request(
+            "GET", "/api/theme/latest-update?theme=AREA_IMOVEL",
+            headers={"Accept": "application/json"},
+        )
+        with conexao.getresponse() as resposta:
+            if resposta.status != 200:
+                raise ValueError(
+                    "O portal respondeu com HTTP {}.".format(resposta.status)
+                )
+            conteudo = resposta.read(_TAMANHO_MAXIMO_RESPOSTA + 1)
+    finally:
+        conexao.close()
 
     if len(conteudo) > _TAMANHO_MAXIMO_RESPOSTA:
         raise ValueError("A resposta do portal excedeu o tamanho esperado.")
@@ -141,7 +144,7 @@ def verificar_atualizacao(timeout=_TIMEOUT_PADRAO):
                 erro.reason,
             ),
         )
-    except (URLError, TimeoutError, socket.timeout, OSError) as erro:
+    except (URLError, TimeoutError, socket.timeout, OSError, HTTPException) as erro:
         return _resultado(
             "erro",
             "Falha de rede ou timeout ao consultar o portal: {}.".format(
