@@ -1,0 +1,15 @@
+
+{
+  "schema_version": 1,
+  "source_name": "SICAR — Consulta Pública",
+  "source_url": "https://consulta.car.gov.br/geoservices",
+  "state": "SC",
+  "dataset_theme": "Perímetros dos Imóveis",
+  "layer_name": "AREA_IMOVEL",
+  "local_filename": "SC_AREA_IMOVEL.gpkg",
+  "official_update_date": null,
+  "downloaded_at_utc": null,
+  "sha256": null,
+  "file_size_bytes": null,
+  "metadata_recorded_at_utc": null
+}
