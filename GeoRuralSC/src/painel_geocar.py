@@ -1,4 +1,3 @@
-from qgis.core import Qgis
 import csv
 import importlib.util
 import math
@@ -48,6 +47,7 @@ from qgis.core import (
     QgsGeometry,
     QgsProject,
     QgsRectangle,
+    QgsSettings,
     QgsVectorLayer,
     QgsWkbTypes,
 )
@@ -244,64 +244,6 @@ def _obter_componentes_analise_espacial():
     return _componentes_analise_espacial
 
 
-def _obter_municipios_estaduais():
-    if not os.path.isfile(_CAMINHO_CAR_ESTADUAL):
-        raise OSError(
-            "O GeoPackage estadual não foi encontrado: {}".format(
-                _CAMINHO_CAR_ESTADUAL
-            )
-        )
-
-    camada = QgsVectorLayer(
-        _FONTE_CAR_ESTADUAL,
-        "AREA_IMOVEL_municipios",
-        "ogr",
-    )
-    if not camada.isValid():
-        raise RuntimeError(
-            "Não foi possível abrir a camada AREA_IMOVEL do GeoPackage "
-            "estadual."
-        )
-
-    indice_municipio = camada.fields().indexFromName("municipio")
-    if indice_municipio == -1:
-        raise ValueError(
-            "A camada AREA_IMOVEL não contém o campo 'municipio'."
-        )
-
-    requisicao = QgsFeatureRequest()
-    requisicao.setFlags(Qgis.FeatureRequestFlag.NoGeometry)
-    requisicao.setSubsetOfAttributes(
-        ["municipio"],
-        camada.fields(),
-    )
-
-    municipios = set()
-    for feicao in camada.getFeatures(requisicao):
-        valor = feicao.attribute("municipio")
-        if (
-            valor is None
-            or (
-                QgsVariantUtils is not None
-                and QgsVariantUtils.isNull(valor)
-            )
-        ):
-            continue
-        municipio = str(valor).strip()
-        if municipio:
-            municipios.add(municipio)
-
-    def chave_alfabetica(nome):
-        sem_acentos = "".join(
-            caractere
-            for caractere in unicodedata.normalize("NFKD", nome)
-            if not unicodedata.combining(caractere)
-        )
-        return sem_acentos.casefold(), nome.casefold()
-
-    return sorted(municipios, key=chave_alfabetica)
-
-
 def _limpar_ferramenta_destruida(estado):
     canvas = estado.get("canvas")
     ferramenta = estado.get("ferramenta")
@@ -349,8 +291,10 @@ def _limpar_confrontantes_destruidos(estado):
         ferramenta.deleteLater()
     for banda in bandas:
         try:
-            banda.reset(Qgis.GeometryType.Polygon)
-            banda.deleteLater()
+            banda.reset(QgsWkbTypes.PolygonGeometry)
+            cena = banda.scene()
+            if cena is not None:
+                cena.removeItem(banda)
         except RuntimeError:
             continue
 
@@ -860,7 +804,7 @@ class _FerramentaSelecionarOrigemConfrontantes(QgsMapToolIdentify):
         self.ao_erro = ao_erro
 
     def canvasReleaseEvent(self, evento):
-        if evento.button() != Qt.MouseButton.LeftButton:
+        if evento.button() != Qt.LeftButton:
             return
         try:
             if (
@@ -874,7 +818,7 @@ class _FerramentaSelecionarOrigemConfrontantes(QgsMapToolIdentify):
                 evento.x(),
                 evento.y(),
                 [self.camada],
-                QgsMapToolIdentify.IdentifyMode.TopDownAll,
+                QgsMapToolIdentify.TopDownAll,
             )
             feicoes = [
                 resultado.mFeature
@@ -902,12 +846,12 @@ class _FerramentaSelecionarOrigemConfrontantes(QgsMapToolIdentify):
 class GeoCARPainel(QDockWidget):
     def __init__(self, parent=None):
         super().__init__(
-            "GeoRuralSC — Inteligência Territorial Rural",
+            "GeoRural — Inteligência Territorial Rural",
             parent,
         )
         self.setObjectName(_OBJECT_NAME)
         self.setAllowedAreas(
-            Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea
+            Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea
         )
         self.setMinimumWidth(300)
         self.iface = None
@@ -924,6 +868,7 @@ class GeoCARPainel(QDockWidget):
         self._subset_sigef_original = ""
         self.camada_municipios_ibge = None
         self._municipios_ibge = []
+        self._bases_configuradas = (_CAMINHO_CAR_ESTADUAL, _CAMINHO_SIGEF)
         self._camada_limite_sigef = None
         self.ferramenta_identificacao_sigef = None
         self.ferramenta_anterior_sigef = None
@@ -980,9 +925,9 @@ class GeoCARPainel(QDockWidget):
 
         scroll_area = QScrollArea(self)
         scroll_area.setWidgetResizable(True)
-        scroll_area.setFrameShape(QFrame.Shape.NoFrame)
-        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll_area.setFrameShape(QFrame.NoFrame)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
 
         conteudo = QWidget()
         layout = QVBoxLayout(conteudo)
@@ -996,7 +941,8 @@ class GeoCARPainel(QDockWidget):
         layout_car = QVBoxLayout(aba_car)
         layout_car.setContentsMargins(0, 0, 0, 0)
         layout_car.setSpacing(14)
-        layout_car.addWidget(self._criar_secao_municipio())
+        self.seletor_municipio = QComboBox(aba_car)
+        self.seletor_municipio.hide()
         layout_car.addWidget(self._criar_secao_arquivo())
         layout_car.addWidget(self._criar_secao_resumo())
         layout_car.addWidget(self._criar_secao_ficha())
@@ -1012,16 +958,19 @@ class GeoCARPainel(QDockWidget):
 
         layout_car.addWidget(self._criar_rodape())
 
+        self._aba_estados = self._criar_aba_estados()
+        self._aba_sigef = self._criar_aba_sigef()
+        self._aba_analise = self._criar_aba_analise()
+        self._aba_confrontantes = self._criar_aba_confrontantes()
+        self.abas.addTab(self._aba_estados, "Estados")
         self.abas.addTab(aba_car, "CAR")
-        self.abas.addTab(self._criar_aba_sigef(), "SIGEF")
-        self.abas.addTab(self._criar_aba_analise(), "Análise")
-        self.abas.addTab(
-            self._criar_aba_confrontantes(),
-            "Confrontantes",
-        )
+        self.abas.addTab(self._aba_sigef, "SIGEF")
+        self._aba_analise.setParent(self.abas)
+        self._aba_analise.hide()
+        self.abas.addTab(self._aba_confrontantes, "Confrontantes")
         self.abas.addTab(self._criar_aba_dados(), "Dados")
-        self.abas.setCurrentIndex(0)
         self.abas.currentChanged.connect(self._ao_alterar_aba)
+        self._carregar_estados_ibge()
         self.seletor_municipio.currentTextChanged.connect(
             self._ao_mudar_municipio_confrontantes
         )
@@ -1037,12 +986,12 @@ class GeoCARPainel(QDockWidget):
     def _criar_cabecalho():
         cabecalho = QFrame()
         cabecalho.setObjectName("cabecalhoGeoCAR")
-        cabecalho.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        cabecalho.setAttribute(Qt.WA_StyledBackground, True)
         cabecalho.setStyleSheet("background-color: #432307;")
         layout = QHBoxLayout(cabecalho)
         layout.setContentsMargins(12, 8, 12, 8)
         titulo = QLabel(
-            "GeoRuralSC — Inteligência Territorial Rural",
+            "GeoRural — Inteligência Territorial Rural",
             cabecalho,
         )
         titulo.setObjectName("tituloGeoCAR")
@@ -1064,81 +1013,29 @@ class GeoCARPainel(QDockWidget):
         titulo.setObjectName("tituloSecaoGeoCAR")
         layout.addWidget(titulo)
 
-        grade = QGridLayout()
-        grade.setHorizontalSpacing(10)
-        grade.setVerticalSpacing(6)
-        informacoes = (
-            ("Fonte:", "INCRA — SIGEF"),
-            ("Arquivo local:", os.path.basename(_CAMINHO_SIGEF)),
-            ("Camada interna:", "SIGEF_PARCELAS_SC"),
-            ("SRC:", "EPSG:4674 — SIRGAS 2000"),
-        )
-        for linha, (rotulo, valor) in enumerate(informacoes):
-            grade.addWidget(QLabel(rotulo), linha, 0)
-            texto = QLabel(valor)
-            texto.setWordWrap(True)
-            texto.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            grade.addWidget(texto, linha, 1)
-        layout.addLayout(grade)
-
-        aviso_codigos = QLabel(
-            "Selecione pelo nome oficial IBGE. O código CD_MUN é "
-            "relacionado a municipio_id somente após validação exata."
-        )
-        aviso_codigos.setWordWrap(True)
-        aviso_codigos.setStyleSheet("color: #666666; font-size: 9px;")
-        layout.addWidget(aviso_codigos)
-
         self.seletor_municipio_sigef = QComboBox()
         self.seletor_municipio_sigef.setEditable(True)
-        self.seletor_municipio_sigef.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.seletor_municipio_sigef.setInsertPolicy(QComboBox.NoInsert)
         self.seletor_municipio_sigef.addItem(
             "Carregue as parcelas para listar municípios",
             None,
         )
         completador = QCompleter(self.seletor_municipio_sigef)
-        completador.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-        completador.setFilterMode(Qt.MatchFlag.MatchContains)
+        completador.setCaseSensitivity(Qt.CaseInsensitive)
+        completador.setFilterMode(Qt.MatchContains)
         self.seletor_municipio_sigef.setCompleter(completador)
         self.seletor_municipio_sigef.setEnabled(False)
         self.seletor_municipio_sigef.setToolTip(
-            "Municípios oficiais IBGE de Santa Catarina."
+            "Municípios oficiais do IBGE."
         )
-        layout.addWidget(self.seletor_municipio_sigef)
-
-        linha_filtro = QHBoxLayout()
-        self.botao_aplicar_filtro_sigef = QPushButton(
-            "Aplicar filtro"
-        )
-        self.botao_aplicar_filtro_sigef.setEnabled(False)
-        self.botao_aplicar_filtro_sigef.clicked.connect(
-            self._aplicar_filtro_sigef
-        )
-        self.botao_limpar_filtro_sigef = QPushButton(
-            "Limpar filtro"
-        )
-        self.botao_limpar_filtro_sigef.setEnabled(False)
-        self.botao_limpar_filtro_sigef.clicked.connect(
-            self._limpar_filtro_sigef
-        )
-        linha_filtro.addWidget(self.botao_aplicar_filtro_sigef)
-        linha_filtro.addWidget(self.botao_limpar_filtro_sigef)
-        layout.addLayout(linha_filtro)
-
-        self.botao_carregar_sigef = QPushButton(
-            "Carregar parcelas SIGEF"
-        )
-        self.botao_carregar_sigef.clicked.connect(
-            self._carregar_parcelas_sigef
-        )
-        layout.addWidget(self.botao_carregar_sigef)
+        self.seletor_municipio_sigef.hide()
 
         self.status_sigef = QLabel(
             "A camada não foi carregada."
         )
         self.status_sigef.setWordWrap(True)
         self.status_sigef.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
+            Qt.TextSelectableByMouse
         )
         layout.addWidget(self.status_sigef)
 
@@ -1177,7 +1074,7 @@ class GeoCARPainel(QDockWidget):
             ficha.addWidget(QLabel(rotulo + ":"), linha, 0)
             valor = QLabel("Não informado")
             valor.setWordWrap(True)
-            valor.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            valor.setTextInteractionFlags(Qt.TextSelectableByMouse)
             ficha.addWidget(valor, linha, 1)
             self.valores_ficha_sigef[campo] = valor
         layout.addLayout(ficha)
@@ -1206,28 +1103,20 @@ class GeoCARPainel(QDockWidget):
 
         self.seletor_municipio_analise = QComboBox()
         self.seletor_municipio_analise.setEditable(True)
-        self.seletor_municipio_analise.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.seletor_municipio_analise.setInsertPolicy(QComboBox.NoInsert)
         self.seletor_municipio_analise.addItem(
             "Abra a aba para carregar municípios IBGE",
             None,
         )
         completador = QCompleter(self.seletor_municipio_analise)
-        completador.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-        completador.setFilterMode(Qt.MatchFlag.MatchContains)
+        completador.setCaseSensitivity(Qt.CaseInsensitive)
+        completador.setFilterMode(Qt.MatchContains)
         self.seletor_municipio_analise.setCompleter(completador)
         self.seletor_municipio_analise.setEnabled(False)
         self.seletor_municipio_analise.currentIndexChanged.connect(
             self._ao_mudar_municipio_analise
         )
         layout.addWidget(self.seletor_municipio_analise)
-
-        self.botao_carregar_sigef_analise = QPushButton(
-            "Carregar parcelas SIGEF"
-        )
-        self.botao_carregar_sigef_analise.clicked.connect(
-            self._carregar_parcelas_sigef
-        )
-        layout.addWidget(self.botao_carregar_sigef_analise)
 
         self.botao_selecionar_car_analise = QPushButton(
             "Selecionar imóvel CAR no mapa"
@@ -1262,7 +1151,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.status_analise.setWordWrap(True)
         self.status_analise.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
+            Qt.TextSelectableByMouse
         )
         layout.addWidget(self.status_analise)
 
@@ -1271,7 +1160,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.resumo_diagnostico_analise.setWordWrap(True)
         self.resumo_diagnostico_analise.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
+            Qt.TextSelectableByMouse
         )
         layout.addWidget(self.resumo_diagnostico_analise)
 
@@ -1280,7 +1169,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.identificador_car_analise.setWordWrap(True)
         self.identificador_car_analise.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
+            Qt.TextSelectableByMouse
         )
         layout.addWidget(self.identificador_car_analise)
 
@@ -1302,10 +1191,10 @@ class GeoCARPainel(QDockWidget):
             )
         )
         self.tabela_intersecoes.setEditTriggers(
-            QTableWidget.EditTrigger.NoEditTriggers
+            QTableWidget.NoEditTriggers
         )
         self.tabela_intersecoes.setSelectionBehavior(
-            QTableWidget.SelectionBehavior.SelectRows
+            QTableWidget.SelectRows
         )
         self.tabela_intersecoes.setWordWrap(True)
         self.tabela_intersecoes.setMinimumHeight(130)
@@ -1356,7 +1245,7 @@ class GeoCARPainel(QDockWidget):
         layout.addLayout(linha_fonte)
 
         self.botao_selecionar_origem_confrontantes = QPushButton(
-            "Selecionar origem no mapa"
+            "Selecionar imóvel no mapa"
         )
         self.botao_selecionar_origem_confrontantes.setEnabled(False)
         self.botao_selecionar_origem_confrontantes.setCheckable(True)
@@ -1366,10 +1255,10 @@ class GeoCARPainel(QDockWidget):
         layout.addWidget(self.botao_selecionar_origem_confrontantes)
 
         self.botao_carregar_camadas_confrontantes = QPushButton(
-            "Carregar camadas necessárias"
+            "Escolher município em Estados"
         )
         self.botao_carregar_camadas_confrontantes.clicked.connect(
-            self._carregar_camadas_confrontantes
+            lambda: self.abas.setCurrentWidget(self._aba_estados)
         )
         layout.addWidget(self.botao_carregar_camadas_confrontantes)
 
@@ -1381,7 +1270,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.identificador_origem_confrontantes.setWordWrap(True)
         self.identificador_origem_confrontantes.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
+            Qt.TextSelectableByMouse
         )
         layout.addWidget(self.identificador_origem_confrontantes)
 
@@ -1393,7 +1282,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.identificador_candidata_confrontantes.setWordWrap(True)
         self.identificador_candidata_confrontantes.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
+            Qt.TextSelectableByMouse
         )
         layout.addWidget(self.identificador_candidata_confrontantes)
 
@@ -1406,7 +1295,7 @@ class GeoCARPainel(QDockWidget):
         )
         layout.addWidget(self.botao_detalhes_confrontante)
         self.painel_detalhes_confrontante = QFrame()
-        self.painel_detalhes_confrontante.setFrameShape(QFrame.Shape.StyledPanel)
+        self.painel_detalhes_confrontante.setFrameShape(QFrame.StyledPanel)
         layout_detalhes = QVBoxLayout(self.painel_detalhes_confrontante)
         layout_detalhes.setContentsMargins(8, 6, 8, 6)
         layout_detalhes.setSpacing(4)
@@ -1415,7 +1304,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.detalhes_origem_confrontantes.setWordWrap(True)
         self.detalhes_origem_confrontantes.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
+            Qt.TextSelectableByMouse
         )
         layout_detalhes.addWidget(self.detalhes_origem_confrontantes)
         self.detalhes_candidata_confrontantes = QLabel(
@@ -1423,7 +1312,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.detalhes_candidata_confrontantes.setWordWrap(True)
         self.detalhes_candidata_confrontantes.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
+            Qt.TextSelectableByMouse
         )
         layout_detalhes.addWidget(self.detalhes_candidata_confrontantes)
         layout.addWidget(self.painel_detalhes_confrontante)
@@ -1479,106 +1368,16 @@ class GeoCARPainel(QDockWidget):
         )
         self.status_confrontantes.setWordWrap(True)
         self.status_confrontantes.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
+            Qt.TextSelectableByMouse
         )
         layout.addWidget(self.status_confrontantes)
 
-        legenda = QVBoxLayout()
-        linha_origem = QHBoxLayout()
-        amostra_origem = QLabel()
-        amostra_origem.setFixedSize(18, 12)
-        amostra_origem.setStyleSheet(
-            "background-color: transparent; border: 2px solid #886D4B;"
+        orientacao_mapa = QLabel(
+            "O contorno marrom indica o imóvel analisado. "
+            "Os números ligam a tabela ao mapa e ao PDF."
         )
-        linha_origem.addWidget(amostra_origem, 0, Qt.AlignmentFlag.AlignTop)
-        texto_origem = QLabel(
-            "<b>MARROM — IMÓVEL ANALISADO</b><br>"
-            "Imóvel CAR ou parcela SIGEF selecionado para iniciar a consulta."
-        )
-        texto_origem.setWordWrap(True)
-        texto_origem.setStyleSheet("font-size: 9px;")
-        linha_origem.addWidget(texto_origem, 1)
-        legenda.addLayout(linha_origem)
-
-        grupo_status = QGroupBox("STATUS CADASTRAL — CAR / SIGEF")
-        grade_status = QGridLayout(grupo_status)
-        grade_status.setContentsMargins(6, 5, 6, 5)
-        grade_status.setHorizontalSpacing(8)
-        grade_status.setVerticalSpacing(3)
-        itens_status = (
-            ("SIGEF · CERTIFICADA", "#8DD3C7"),
-            ("SIGEF · REGISTRADA", "#BEBADA"),
-            ("SIGEF · TITULACAO", "#FFFFB3"),
-            ("SIGEF · APROVACAO_FISCAL", "#FB8072"),
-            ("CAR · Pendente", "#E8A39A"),
-            ("CAR · Aguardando análise", "#E5C17B"),
-            ("CAR · Outras condições", "#B5A4C8"),
-        )
-        for indice, (rotulo, cor) in enumerate(itens_status):
-            linha = indice // 2
-            coluna = (indice % 2) * 2
-            amostra_status = QLabel()
-            amostra_status.setFixedSize(13, 12)
-            amostra_status.setStyleSheet(
-                "background-color: {}; border: 1px solid #59645D;"
-                .format(cor)
-            )
-            texto_status = QLabel(rotulo)
-            texto_status.setWordWrap(True)
-            texto_status.setStyleSheet("font-size: 8px;")
-            grade_status.addWidget(amostra_status, linha, coluna)
-            grade_status.addWidget(texto_status, linha, coluna + 1)
-        legenda.addWidget(grupo_status)
-
-        grupo_confrontantes = QGroupBox(
-            "POSSÍVEIS CONFRONTANTES — IDENTIFICAÇÃO SET3"
-        )
-        layout_confrontantes = QVBoxLayout(grupo_confrontantes)
-        layout_confrontantes.setContentsMargins(6, 5, 6, 5)
-        layout_confrontantes.setSpacing(4)
-        titulo_confrontantes = QLabel(
-            "O número e a cor ligam cada resultado da tabela ao mapa e ao PDF."
-        )
-        titulo_confrontantes.setWordWrap(True)
-        titulo_confrontantes.setStyleSheet("font-size: 9px;")
-        layout_confrontantes.addWidget(titulo_confrontantes)
-        cores_set3 = (
-            "#8DD3C7",
-            "#FFFFB3",
-            "#BEBADA",
-            "#FB8072",
-            "#80B1D3",
-        )
-        linha_cores = QHBoxLayout()
-        for indice, cor in enumerate(cores_set3, 1):
-            amostra = QLabel("{:02d}".format(indice))
-            amostra.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            amostra.setFixedSize(28, 17)
-            amostra.setStyleSheet(
-                "background-color: {}; color: #263238; "
-                "border: 1px solid #59645D; font-size: 8px;"
-                .format(cor)
-            )
-            linha_cores.addWidget(amostra)
-        linha_cores.addStretch(1)
-        layout_confrontantes.addLayout(linha_cores)
-        descricao_confrontantes = QLabel(
-            "Resultados acima de 05 continuam a paleta Set3. As relações "
-            "podem ser limite compartilhado, contato pontual, proximidade "
-            "ou sobreposição; não confirmam confrontação jurídica."
-        )
-        descricao_confrontantes.setWordWrap(True)
-        descricao_confrontantes.setStyleSheet("font-size: 9px;")
-        layout_confrontantes.addWidget(descricao_confrontantes)
-        legenda.addWidget(grupo_confrontantes)
-        aviso_cores = QLabel(
-            "As cores identificam as geometrias selecionadas, não a "
-            "situação cadastral ou jurídica dos imóveis."
-        )
-        aviso_cores.setWordWrap(True)
-        aviso_cores.setStyleSheet("font-size: 9px;")
-        legenda.addWidget(aviso_cores)
-        layout.addLayout(legenda)
+        orientacao_mapa.setWordWrap(True)
+        layout.addWidget(orientacao_mapa)
 
         self.botao_detalhes_tecnicos_confrontantes = QPushButton(
             "Mostrar detalhes técnicos"
@@ -1591,7 +1390,7 @@ class GeoCARPainel(QDockWidget):
         self.detalhes_tecnicos_confrontantes = QLabel()
         self.detalhes_tecnicos_confrontantes.setWordWrap(True)
         self.detalhes_tecnicos_confrontantes.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
+            Qt.TextSelectableByMouse
         )
         self.detalhes_tecnicos_confrontantes.setStyleSheet(
             "font-size: 9px;"
@@ -1612,23 +1411,23 @@ class GeoCARPainel(QDockWidget):
             )
         )
         self.tabela_confrontantes.setEditTriggers(
-            QTableWidget.EditTrigger.NoEditTriggers
+            QTableWidget.NoEditTriggers
         )
         self.tabela_confrontantes.setSelectionBehavior(
-            QTableWidget.SelectionBehavior.SelectRows
+            QTableWidget.SelectRows
         )
         self.tabela_confrontantes.setSelectionMode(
-            QTableWidget.SelectionMode.SingleSelection
+            QTableWidget.SingleSelection
         )
         self.tabela_confrontantes.setWordWrap(True)
         self.tabela_confrontantes.setMinimumHeight(180)
         self.tabela_confrontantes.setAlternatingRowColors(True)
         self.tabela_confrontantes.verticalHeader().hide()
         self.tabela_confrontantes.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+            Qt.ScrollBarAsNeeded
         )
         self.tabela_confrontantes.horizontalHeader().setSectionResizeMode(
-            QHeaderView.ResizeMode.Interactive
+            QHeaderView.Interactive
         )
         larguras_minimas = (52, 82, 112, 82, 48, 112, 96)
         for coluna, largura in enumerate(larguras_minimas):
@@ -1680,7 +1479,7 @@ class GeoCARPainel(QDockWidget):
             grade.addWidget(QLabel(rotulo), linha, 0)
             valor = QLabel("Não disponível")
             valor.setWordWrap(True)
-            valor.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            valor.setTextInteractionFlags(Qt.TextSelectableByMouse)
             grade.addWidget(valor, linha, 1)
             self.valores_metadados[campo] = valor
 
@@ -1692,7 +1491,7 @@ class GeoCARPainel(QDockWidget):
         layout_hash.setSpacing(6)
         self.valor_sha256 = QLabel("Não registrado")
         self.valor_sha256.setWordWrap(True)
-        self.valor_sha256.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.valor_sha256.setTextInteractionFlags(Qt.TextSelectableByMouse)
         layout_hash.addWidget(self.valor_sha256, 1)
         self.botao_copiar_sha256 = QPushButton("Copiar SHA-256")
         self.botao_copiar_sha256.setEnabled(False)
@@ -1722,7 +1521,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.resultado_verificacao_atualizacao.setWordWrap(True)
         self.resultado_verificacao_atualizacao.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
+            Qt.TextSelectableByMouse
         )
         layout.addWidget(self.resultado_verificacao_atualizacao)
 
@@ -1738,7 +1537,7 @@ class GeoCARPainel(QDockWidget):
         )
         self.resultado_verificacao_integridade.setWordWrap(True)
         self.resultado_verificacao_integridade.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
+            Qt.TextSelectableByMouse
         )
         layout.addWidget(self.resultado_verificacao_integridade)
 
@@ -1885,8 +1684,6 @@ class GeoCARPainel(QDockWidget):
             self.camada_municipios_ibge = None
             self.botao_consultar_sigef.setEnabled(True)
             self.seletor_municipio_sigef.setEnabled(False)
-            self.botao_aplicar_filtro_sigef.setEnabled(False)
-            self.botao_limpar_filtro_sigef.setEnabled(True)
             self._atualizar_controles_confrontantes()
             return
 
@@ -1928,8 +1725,6 @@ class GeoCARPainel(QDockWidget):
 
         disponivel = bool(municipios_validos)
         self.seletor_municipio_sigef.setEnabled(disponivel)
-        self.botao_aplicar_filtro_sigef.setEnabled(disponivel)
-        self.botao_limpar_filtro_sigef.setEnabled(True)
         self.botao_consultar_sigef.setEnabled(True)
         nome_fonte = dados_malha["mensagem"]
         if nome_fonte:
@@ -1948,10 +1743,10 @@ class GeoCARPainel(QDockWidget):
         self.status_sigef.setText(
             self._formatar_resumo_sigef(prefixo, resumo)
         )
-        if self.abas.currentIndex() == 1:
+        if self.abas.currentWidget() is self._aba_sigef:
             self._ativar_visualizacao_sigef()
         self._atualizar_controles_analise()
-        if self.abas.currentIndex() == 2:
+        if self.abas.currentWidget() is self._aba_analise:
             self.status_analise.setText(
                 "Camada SIGEF disponível. Selecione um município e um "
                 "imóvel CAR para consultar."
@@ -2005,8 +1800,7 @@ class GeoCARPainel(QDockWidget):
             projeto = QgsProject.instance()
             if (
                 self.camada_sigef is None
-                or not self.camada_sigef.isValid()
-                or projeto.mapLayer(self.camada_sigef.id()) is None
+                or not self._camada_confrontantes_disponivel(self.camada_sigef)
             ):
                 return
 
@@ -2017,8 +1811,7 @@ class GeoCARPainel(QDockWidget):
 
             camada_car = self.camada_car
             if (
-                camada_car is not None
-                and projeto.mapLayer(camada_car.id()) is not None
+                self._camada_confrontantes_disponivel(camada_car)
                 and camada_car.id() not in self._visibilidade_car_temporaria
             ):
                 visibilidade = self._visibilidade_camada(camada_car)
@@ -2108,30 +1901,230 @@ class GeoCARPainel(QDockWidget):
         finally:
             self._restaurando_visibilidade_sigef = False
 
+    def _criar_aba_estados(self):
+        aba = QWidget()
+        layout = QVBoxLayout(aba)
+        self.seletor_estado_ibge = QComboBox()
+        self.seletor_municipio_ibge = QComboBox()
+        self.status_estados = QLabel(
+            "A lista vem da malha IBGE. As consultas dependem das bases "
+            "CAR e SIGEF configuradas para a região."
+        )
+        self.status_estados.setWordWrap(True)
+        layout.addWidget(QLabel("Estado (UF)"))
+        layout.addWidget(self.seletor_estado_ibge)
+        layout.addWidget(QLabel("Município"))
+        layout.addWidget(self.seletor_municipio_ibge)
+        botao_sigef = QPushButton("Carregar CAR e SIGEF do município")
+        botao_sigef.clicked.connect(self._selecionar_municipio_estados)
+        layout.addWidget(botao_sigef)
+        botao_pasta = QPushButton("Configurar pasta de bases por UF…")
+        botao_pasta.clicked.connect(self._configurar_pasta_bases_uf)
+        layout.addWidget(botao_pasta)
+        layout.addWidget(self.status_estados)
+        layout.addStretch()
+        self._municipios_por_uf = {}
+        self.seletor_estado_ibge.currentIndexChanged.connect(
+            self._listar_municipios_do_estado
+        )
+        return aba
+
+    def _carregar_estados_ibge(self):
+        if self._municipios_por_uf:
+            return
+        try:
+            carregar, listar, *_ = _obter_funcoes_municipios_ibge()
+            camada = carregar()["camada"]
+            for codigo, nome in listar(camada):
+                self._municipios_por_uf.setdefault(codigo[:2], []).append(
+                    (nome, codigo)
+                )
+        except (KeyError, ImportError, OSError, RuntimeError, TypeError, ValueError) as erro:
+            self.status_estados.setText("Malha IBGE indisponível: {}".format(erro))
+            return
+
+        ufs = dict(zip(
+            ("11", "12", "13", "14", "15", "16", "17", "21", "22", "23",
+             "24", "25", "26", "27", "28", "29", "31", "32", "33", "35",
+             "41", "42", "43", "50", "51", "52", "53"),
+            ("RO", "AC", "AM", "RR", "PA", "AP", "TO", "MA", "PI", "CE",
+             "RN", "PB", "PE", "AL", "SE", "BA", "MG", "ES", "RJ", "SP",
+             "PR", "SC", "RS", "MS", "MT", "GO", "DF"),
+        ))
+        self.seletor_estado_ibge.addItem("Selecione uma UF", None)
+        for codigo in sorted(self._municipios_por_uf, key=lambda item: ufs.get(item, item)):
+            self.seletor_estado_ibge.addItem(ufs.get(codigo, codigo), codigo)
+
+    def _listar_municipios_do_estado(self):
+        uf = self.seletor_estado_ibge.currentData()
+        self.seletor_municipio_ibge.clear()
+        self.seletor_municipio_ibge.addItem("Selecione um município", None)
+        for nome, codigo in self._municipios_por_uf.get(uf, ()):
+            self.seletor_municipio_ibge.addItem(nome, codigo)
+
+    def _configurar_pasta_bases_uf(self):
+        settings = QgsSettings()
+        chave = "GeoRuralSC/bases/pasta_uf"
+        pasta = QFileDialog.getExistingDirectory(
+            self, "Selecione a pasta que contém as subpastas das UFs",
+            settings.value(chave, "", type=str),
+        )
+        if pasta:
+            settings.setValue(chave, pasta)
+            settings.sync()
+            self.status_estados.setText("Pasta de bases selecionada: {}".format(pasta))
+
+    @staticmethod
+    def _car_municipal(caminho, filtro, codigo, malha, limite):
+        base, extensao = os.path.splitext(caminho)
+        corrigido = f"{base}.eixos-validado{extensao}"
+        for arquivo in (caminho, corrigido):
+            if not os.path.isfile(arquivo):
+                continue
+            camada = QgsVectorLayer(f"{arquivo}|layername=AREA_IMOVEL", "CAR", "ogr")
+            if not camada.isValid():
+                continue
+            expressao = filtro
+            if "cod_municipio_ibge" in camada.fields().names():
+                expressao = f'"cod_municipio_ibge" = {int(codigo)} AND ({filtro})'
+            if not camada.setSubsetString(expressao):
+                continue
+            transformacao = QgsCoordinateTransform(
+                malha.crs(), camada.crs(), QgsProject.instance()
+            )
+            recorte = transformacao.transformBoundingBox(limite)
+            consulta = QgsFeatureRequest().setFilterRect(recorte).setLimit(1)
+            if next(camada.getFeatures(consulta), None) is not None:
+                return arquivo, expressao
+        return None
+
+    def _selecionar_municipio_estados(self):
+        global _CAMINHO_CAR_ESTADUAL, _FONTE_CAR_ESTADUAL, _CAMINHO_SIGEF
+        codigo = self.seletor_municipio_ibge.currentData()
+        if codigo is None:
+            self.status_estados.setText("Selecione a UF e o município.")
+            return
+        uf = self.seletor_estado_ibge.currentText()
+        municipio = self.seletor_municipio_ibge.currentText()
+        if self.iface is None or not (
+            len(codigo) == 7 and codigo.isascii() and codigo.isdecimal()
+            and len(uf) == 2 and uf.isascii() and uf.isalpha()
+        ):
+            return
+
+        prefixo = f"{uf}-{codigo}-"
+        filtro_car = f"""substr("cod_imovel", 1, {len(prefixo)}) = '{prefixo}'"""
+        filtro_sigef = f'"municipio_id" = {int(codigo)}'
+        raiz = QgsSettings().value("GeoRuralSC/bases/pasta_uf", "", type=str)
+        caminho_car, caminho_sigef = self._bases_configuradas
+        if raiz:
+            pasta_uf = os.path.join(raiz, uf)
+            regionais = (
+                os.path.join(pasta_uf, f"{uf}_AREA_IMOVEL.gpkg"),
+                os.path.join(pasta_uf, f"{uf}_SIGEF_PARCELAS.gpkg"),
+            )
+            if all(os.path.isfile(caminho) for caminho in regionais):
+                caminho_car, caminho_sigef = regionais
+        try:
+            from .carregar_municipios_ibge import obter_limite_municipal
+
+            carregar, *_ = _obter_funcoes_municipios_ibge()
+            malha = carregar()["camada"]
+            feicao = obter_limite_municipal(malha, codigo)
+            car = self._car_municipal(
+                caminho_car, filtro_car, codigo, malha, feicao.geometry().boundingBox()
+            )
+        except (ImportError, KeyError, OSError, RuntimeError, ValueError, QgsCsException) as erro:
+            self.status_estados.setText(f"Falha ao conferir a base CAR: {erro}")
+            return
+        if car is None:
+            self.status_estados.setText(
+                f"Nenhuma geometria do CAR no recorte de {municipio}/{uf}.\n"
+                f"Arquivo consultado: {caminho_car}"
+            )
+            return
+        caminho_car, filtro_car = car
+
+        for tabela in ("SIGEF_PARCELAS", "SIGEF_PARCELAS_SC"):
+            camada_sigef = QgsVectorLayer(
+                f"{caminho_sigef}|layername={tabela}", "SIGEF", "ogr"
+            )
+            if camada_sigef.isValid():
+                break
+        requisicao = QgsFeatureRequest().setLimit(1)
+        requisicao.setFlags(QgsFeatureRequest.NoGeometry)
+        if (
+            not camada_sigef.isValid()
+            or not camada_sigef.setSubsetString(filtro_sigef)
+            or next(camada_sigef.getFeatures(requisicao), None) is None
+        ):
+            self.status_estados.setText(
+                f"A base SIGEF ativa não retornou registros para {municipio}/{uf}.\n"
+                f"Arquivo consultado: {caminho_sigef}"
+            )
+            return
+
+        canvas = self.iface.mapCanvas()
+        congelado = canvas.isFrozen()
+        canvas.freeze(True)
+        try:
+            if (caminho_car, caminho_sigef) != (_CAMINHO_CAR_ESTADUAL, _CAMINHO_SIGEF):
+                self._desativar_consulta(restaurar=True)
+                self._desativar_consulta_sigef(restaurar=True)
+                self._restaurar_visualizacao_sigef()
+                for camada in (self.camada_car, self.camada_sigef):
+                    self._definir_visibilidade_camada(camada, False)
+                self.camada_car = None
+                self.camada_sigef = None
+                self._analisador_espacial = None
+                self._analisador_confrontantes = None
+                _CAMINHO_CAR_ESTADUAL = caminho_car
+                _FONTE_CAR_ESTADUAL = f"{caminho_car}|layername=AREA_IMOVEL"
+                _CAMINHO_SIGEF = caminho_sigef
+            self.seletor_municipio.clear()
+            self.seletor_municipio.addItem(municipio)
+            self._carregar_imoveis_estaduais(municipio, filtro_car)
+            self._carregar_parcelas_sigef()
+            indice = self.seletor_municipio_sigef.findData(codigo)
+            if indice < 0 or not self._camada_confrontantes_disponivel(self.camada_sigef):
+                self.status_estados.setText(self.status_sigef.text())
+                return
+            self.seletor_municipio_sigef.setCurrentIndex(indice)
+            self.abas.setCurrentWidget(self._aba_sigef)
+            self._aplicar_filtro_sigef()
+            self.status_estados.setText(f"{self.status_sigef.text()}\nCAR: {caminho_car}")
+        finally:
+            canvas.freeze(congelado)
+            if not congelado:
+                canvas.refresh()
+
     def _ao_alterar_aba(self, indice):
-        if indice != 2 and self._ferramenta_selecao_analise is not None:
+        aba = self.abas.widget(indice)
+        if aba is self._aba_estados:
+            self._carregar_estados_ibge()
+        if aba is not self._aba_analise and self._ferramenta_selecao_analise is not None:
             self._desativar_selecao_car_analise(restaurar=True)
-        if indice != 2 and self._destaque_parcelas_analise is not None:
+        if aba is not self._aba_analise and self._destaque_parcelas_analise is not None:
             self._destaque_parcelas_analise.limpar()
-        if indice != 2:
+        if aba is not self._aba_analise:
             self._limpar_resultados_intersecoes(
                 limpar_imovel=True,
                 atualizar_status=True,
             )
-        if indice != 3:
+        if aba is not self._aba_confrontantes:
             self._desativar_selecao_confrontantes(restaurar=True)
             self._limpar_destaques_confrontantes()
 
-        if indice == 1:
+        if aba is self._aba_sigef:
             self._ativar_visualizacao_sigef()
             return
 
         if self.ferramenta_identificacao_sigef is not None:
             self._desativar_consulta_sigef(restaurar=True)
         self._restaurar_visualizacao_sigef()
-        if indice == 2:
+        if aba is self._aba_analise:
             self._preparar_aba_analise()
-        elif indice == 3:
+        elif aba is self._aba_confrontantes:
             self._atualizar_controles_confrontantes()
 
     def _preparar_aba_analise(self):
@@ -2192,16 +2185,10 @@ class GeoCARPainel(QDockWidget):
     def _atualizar_controles_analise(self):
         codigo = self.seletor_municipio_analise.currentData()
         sigef_disponivel = (
-            self.camada_sigef is not None
-            and self.camada_sigef.isValid()
+            self._camada_confrontantes_disponivel(self.camada_sigef)
             and str(codigo) in dict(self._municipios_ibge)
         )
-        car_disponivel = (
-            self.camada_car is not None
-            and self.camada_car.isValid()
-            and QgsProject.instance().mapLayer(self.camada_car.id())
-            is not None
-        )
+        car_disponivel = self._camada_confrontantes_disponivel(self.camada_car)
         self.botao_selecionar_car_analise.setEnabled(
             bool(codigo) and car_disponivel and sigef_disponivel
         )
@@ -2765,11 +2752,11 @@ class GeoCARPainel(QDockWidget):
             "",
             "Arquivos CSV (*.csv)",
         )
-        dialogo.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
-        dialogo.setFileMode(QFileDialog.FileMode.AnyFile)
+        dialogo.setAcceptMode(QFileDialog.AcceptSave)
+        dialogo.setFileMode(QFileDialog.AnyFile)
         dialogo.setDefaultSuffix("csv")
-        dialogo.setOption(QFileDialog.Option.DontConfirmOverwrite, True)
-        if dialogo.exec() != QFileDialog.DialogCode.Accepted:
+        dialogo.setOption(QFileDialog.DontConfirmOverwrite, True)
+        if dialogo.exec_() != QFileDialog.Accepted:
             return None
         arquivos = dialogo.selectedFiles()
         if not arquivos:
@@ -2782,10 +2769,10 @@ class GeoCARPainel(QDockWidget):
                 self,
                 "Confirmar substituição",
                 "O arquivo já existe. Deseja substituí-lo?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
             )
-            if resposta != QMessageBox.StandardButton.Yes:
+            if resposta != QMessageBox.Yes:
                 return None
         return caminho
 
@@ -2796,11 +2783,11 @@ class GeoCARPainel(QDockWidget):
             "",
             "Documento PDF (*.pdf)",
         )
-        dialogo.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
-        dialogo.setFileMode(QFileDialog.FileMode.AnyFile)
+        dialogo.setAcceptMode(QFileDialog.AcceptSave)
+        dialogo.setFileMode(QFileDialog.AnyFile)
         dialogo.setDefaultSuffix("pdf")
-        dialogo.setOption(QFileDialog.Option.DontConfirmOverwrite, True)
-        if dialogo.exec() != QFileDialog.DialogCode.Accepted:
+        dialogo.setOption(QFileDialog.DontConfirmOverwrite, True)
+        if dialogo.exec_() != QFileDialog.Accepted:
             return None
         arquivos = dialogo.selectedFiles()
         if not arquivos:
@@ -2813,10 +2800,10 @@ class GeoCARPainel(QDockWidget):
                 self,
                 "Confirmar substituição",
                 "O arquivo PDF já existe. Deseja substituí-lo?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
             )
-            if resposta != QMessageBox.StandardButton.Yes:
+            if resposta != QMessageBox.Yes:
                 return None
         return caminho
 
@@ -3156,7 +3143,7 @@ class GeoCARPainel(QDockWidget):
                     ValueError,
                 ) as erro_municipios:
                     print(
-                        "GeoRuralSC — relatório PDF: nomes IBGE "
+                        "GeoRural — relatório PDF: nomes IBGE "
                         "indisponíveis; códigos não resolvidos serão "
                         "identificados como códigos. Motivo: {}"
                         .format(erro_municipios)
@@ -3234,7 +3221,7 @@ class GeoCARPainel(QDockWidget):
             ValueError,
         ) as erro:
             print(
-                "GeoRuralSC — relatório PDF de confrontantes: "
+                "GeoRural — relatório PDF de confrontantes: "
                 "falha na geração: {}".format(erro)
             )
             QMessageBox.critical(
@@ -3310,13 +3297,13 @@ class GeoCARPainel(QDockWidget):
         if not origem_disponivel:
             self.status_confrontantes.setText(
                 "A camada {} não está carregada ou válida. Use "
-                "“Carregar camadas necessárias” para carregá-la."
+                "“Escolher município em Estados” para carregá-la."
                 .format(self.seletor_fonte_confrontantes.currentText())
             )
         elif not origem_valida:
             self.status_confrontantes.setText(
-                "Selecione um imóvel CAR ou uma parcela SIGEF no mapa "
-                "para iniciar."
+                "Escolha a fonte nesta aba, clique em Selecionar imóvel no mapa "
+                "e depois clique no imóvel. Em seguida, analise os confrontantes."
             )
         elif camadas_faltantes:
             self.status_confrontantes.setText(
@@ -3326,11 +3313,15 @@ class GeoCARPainel(QDockWidget):
 
     @staticmethod
     def _camada_confrontantes_disponivel(camada):
-        return (
-            camada is not None
-            and camada.isValid()
-            and QgsProject.instance().mapLayer(camada.id()) is not None
-        )
+        try:
+            return (
+                camada is not None
+                and camada.isValid()
+                and QgsProject.instance().mapLayer(camada.id()) is not None
+            )
+        except RuntimeError:
+            # O projeto pode destruir a camada antes de o painel ser atualizado.
+            return False
 
     def _origem_confrontantes_valida(self):
         origem = self._origem_confrontantes
@@ -3363,36 +3354,6 @@ class GeoCARPainel(QDockWidget):
             faltantes.append("as parcelas SIGEF")
         return faltantes
 
-    def _carregar_camadas_confrontantes(self):
-        faltantes = self._camadas_faltantes_confrontantes()
-        if not faltantes:
-            self._atualizar_controles_confrontantes()
-            return
-        self.status_confrontantes.setText(
-            "Carregando explicitamente as camadas necessárias: {}."
-            .format(", ".join(faltantes))
-        )
-        QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
-        if not self._camada_confrontantes_disponivel(self.camada_car):
-            self._recuperar_camada_estadual()
-            if not self._camada_confrontantes_disponivel(self.camada_car):
-                self._carregar_imoveis_estaduais()
-        if not self._camada_confrontantes_disponivel(self.camada_sigef):
-            self._carregar_parcelas_sigef()
-        faltantes = self._camadas_faltantes_confrontantes()
-        if faltantes:
-            self.status_confrontantes.setText(
-                "Não foi possível carregar: {}. Verifique a aba CAR ou "
-                "SIGEF para consultar a mensagem do carregador."
-                .format(", ".join(faltantes))
-            )
-        else:
-            self.status_confrontantes.setText(
-                "Camadas carregadas. Selecione a origem no mapa ou "
-                "execute a análise para a origem já selecionada."
-            )
-        self._atualizar_controles_confrontantes()
-
     def _alternar_detalhes_confrontante(self, expandir):
         self.painel_detalhes_confrontante.setVisible(expandir)
         self.botao_detalhes_confrontante.setText(
@@ -3419,9 +3380,7 @@ class GeoCARPainel(QDockWidget):
         camada = self._camada_origem_confrontantes()
         if (
             self.iface is None
-            or camada is None
-            or not camada.isValid()
-            or QgsProject.instance().mapLayer(camada.id()) is None
+            or not self._camada_confrontantes_disponivel(camada)
         ):
             self._desativar_selecao_confrontantes(restaurar=False)
             self.status_confrontantes.setText(
@@ -3431,18 +3390,15 @@ class GeoCARPainel(QDockWidget):
             return
 
         canvas = self.iface.mapCanvas()
+        # Finalize as ferramentas do painel antes de guardar a ferramenta
+        # anterior. Assim, cancelar a seleção devolve o mapa à ferramenta certa.
+        if self.ferramenta_identificacao is not None:
+            self._desativar_consulta(restaurar=True)
+        if self.ferramenta_identificacao_sigef is not None:
+            self._desativar_consulta_sigef(restaurar=True)
+        if self._ferramenta_selecao_analise is not None:
+            self._desativar_selecao_car_analise(restaurar=True)
         ferramenta_atual = canvas.mapTool()
-        if ferramenta_atual in (
-            self.ferramenta_identificacao,
-            self.ferramenta_identificacao_sigef,
-            self._ferramenta_selecao_analise,
-        ):
-            self._desativar_selecao_confrontantes(restaurar=False)
-            self.status_confrontantes.setText(
-                "Desative a ferramenta de identificação ativa na outra "
-                "aba antes de selecionar a origem."
-            )
-            return
 
         ferramenta = _FerramentaSelecionarOrigemConfrontantes(
             canvas,
@@ -3481,7 +3437,7 @@ class GeoCARPainel(QDockWidget):
         self.botao_selecionar_origem_confrontantes.blockSignals(True)
         self.botao_selecionar_origem_confrontantes.setChecked(False)
         self.botao_selecionar_origem_confrontantes.setText(
-            "Selecionar origem no mapa"
+            "Selecionar imóvel no mapa"
         )
         self.botao_selecionar_origem_confrontantes.blockSignals(False)
         if ferramenta is None:
@@ -3828,7 +3784,7 @@ class GeoCARPainel(QDockWidget):
 
     def _limpar_destaques_confrontantes(self):
         for banda in self._destaques_confrontantes.values():
-            banda.reset(Qgis.GeometryType.Polygon)
+            banda.reset(QgsWkbTypes.PolygonGeometry)
             banda.hide()
         self.identificador_candidata_confrontantes.setText(
             "Resultado selecionado: nenhum"
@@ -3840,7 +3796,7 @@ class GeoCARPainel(QDockWidget):
     def _limpar_destaque_candidata_confrontante(self):
         banda = self._destaques_confrontantes.get("candidata")
         if banda is not None:
-            banda.reset(Qgis.GeometryType.Polygon)
+            banda.reset(QgsWkbTypes.PolygonGeometry)
             banda.hide()
         self.identificador_candidata_confrontantes.setText(
             "Resultado selecionado: nenhum"
@@ -3855,22 +3811,22 @@ class GeoCARPainel(QDockWidget):
         canvas = self.iface.mapCanvas()
         origem = QgsRubberBand(
             canvas,
-            Qgis.GeometryType.Polygon,
+            QgsWkbTypes.PolygonGeometry,
         )
         origem.setColor(QColor("#886D4B"))
         origem.setFillColor(QColor(0, 0, 0, 0))
-        origem.setBrushStyle(Qt.BrushStyle.NoBrush)
-        origem.setLineStyle(Qt.PenStyle.SolidLine)
+        origem.setBrushStyle(Qt.NoBrush)
+        origem.setLineStyle(Qt.SolidLine)
         origem.setWidth(2)
         origem.setZValue(1000)
         candidata = QgsRubberBand(
             canvas,
-            Qgis.GeometryType.Polygon,
+            QgsWkbTypes.PolygonGeometry,
         )
         candidata.setColor(QColor("#3D8290"))
         candidata.setFillColor(QColor(0, 0, 0, 0))
-        candidata.setBrushStyle(Qt.BrushStyle.NoBrush)
-        candidata.setLineStyle(Qt.PenStyle.SolidLine)
+        candidata.setBrushStyle(Qt.NoBrush)
+        candidata.setLineStyle(Qt.SolidLine)
         candidata.setWidth(2.5)
         candidata.setZValue(1001)
         self._destaques_confrontantes = {
@@ -3962,14 +3918,14 @@ class GeoCARPainel(QDockWidget):
             self.progresso_confrontantes.setValue(min(atual, total))
         else:
             self.progresso_confrontantes.setRange(0, 0)
-        QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+        QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
 
     def _analisar_confrontantes(self):
         origem = self._origem_confrontantes
         if not self._origem_confrontantes_valida():
             self.status_confrontantes.setText(
-                "Selecione um imóvel CAR ou uma parcela SIGEF no mapa "
-                "para iniciar."
+                "Escolha a fonte nesta aba, clique em Selecionar imóvel no mapa "
+                "e depois clique no imóvel. Em seguida, analise os confrontantes."
             )
             self._atualizar_controles_confrontantes()
             return
@@ -3977,7 +3933,7 @@ class GeoCARPainel(QDockWidget):
         if camadas_faltantes:
             self.status_confrontantes.setText(
                 "Não é possível iniciar a análise: {}. Use "
-                "“Carregar camadas necessárias” e tente novamente."
+                "“Escolher município em Estados” e tente novamente."
                 .format(", ".join(camadas_faltantes))
             )
             self._atualizar_controles_confrontantes()
@@ -3992,7 +3948,7 @@ class GeoCARPainel(QDockWidget):
             "se necessário e reutilizado enquanto o painel permanecer "
             "aberto."
         )
-        QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+        QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
         try:
             if self._analisador_confrontantes is None:
                 classe_analisador = (
@@ -4303,7 +4259,7 @@ class GeoCARPainel(QDockWidget):
     def _aplicar_filtro_sigef(self):
         camada = self.camada_sigef
         codigo = self.seletor_municipio_sigef.currentData()
-        if camada is None or codigo is None:
+        if not self._camada_confrontantes_disponivel(camada) or codigo is None:
             self.status_sigef.setText(
                 "Carregue a camada e selecione um município da lista."
             )
@@ -4412,53 +4368,6 @@ class GeoCARPainel(QDockWidget):
         )
         texto += self._atualizar_simbologia_sigef()
         self._ajustar_zoom_sigef(texto)
-
-    def _limpar_filtro_sigef(self):
-        camada = self.camada_sigef
-        if camada is None:
-            return
-        try:
-            (
-                _aplicar,
-                limpar_filtro_municipal,
-                _listar,
-                _resumir,
-                _subset,
-                _validar,
-            ) = _obter_funcoes_filtro_sigef()
-            resumo = limpar_filtro_municipal(
-                camada,
-                self._subset_sigef_original,
-            )
-            _, _, _, _, remover_limite_auxiliar, _, _, _ = (
-                _obter_funcoes_municipios_ibge()
-            )
-            remover_limite_auxiliar()
-            self._camada_limite_sigef = None
-            self._visibilidade_limite_sigef_antes = None
-        except (ImportError, RuntimeError, TypeError, ValueError) as erro:
-            self.status_sigef.setText(
-                "Não foi possível limpar o filtro municipal SIGEF: "
-                "{}.".format(erro)
-            )
-            self.status_sigef.setStyleSheet("color: #8B1E1E;")
-            return
-
-        self.seletor_municipio_sigef.blockSignals(True)
-        self.seletor_municipio_sigef.setCurrentIndex(0)
-        self.seletor_municipio_sigef.blockSignals(False)
-        if self.ferramenta_identificacao_sigef is not None:
-            self._desativar_consulta_sigef(restaurar=True)
-        self._definir_ficha_sigef(
-            "Filtro removido. A camada voltou ao subset preexistente."
-        )
-        texto = self._formatar_resumo_sigef(
-            "Filtro municipal removido; limite auxiliar removido.",
-            resumo,
-        )
-        texto += self._atualizar_simbologia_sigef()
-        self.status_sigef.setStyleSheet("color: #4A5560;")
-        self.status_sigef.setText(texto)
 
     @staticmethod
     def _formatar_resumo_sigef(prefixo, resumo):
@@ -4950,50 +4859,11 @@ class GeoCARPainel(QDockWidget):
         layout.addWidget(rotulo)
         return secao, layout
 
-    def _criar_secao_municipio(self):
-        secao, layout = self._criar_secao("Município")
-        self.seletor_municipio = QComboBox()
-        try:
-            municipios = _obter_municipios_estaduais()
-        except (OSError, RuntimeError, ValueError) as erro:
-            self.seletor_municipio.setEnabled(False)
-            self._mostrar_erro(
-                "Não foi possível carregar a lista de municípios: {}".format(
-                    erro
-                )
-            )
-        else:
-            self.seletor_municipio.addItems(municipios)
-            self.seletor_municipio.setEnabled(bool(municipios))
-            self.seletor_municipio.currentTextChanged.connect(
-                self._ao_selecionar_municipio
-            )
-            if not municipios:
-                self._mostrar_erro(
-                    "Nenhum município preenchido foi encontrado no campo "
-                    "'municipio' do GeoPackage estadual."
-                )
-
-        layout.addWidget(self.seletor_municipio)
-        aviso = QLabel(
-            "Após carregar, a seleção filtra mapa e indicadores."
-        )
-        aviso.setWordWrap(True)
-        aviso.setStyleSheet("color: #666666; font-size: 9px;")
-        layout.addWidget(aviso)
-        return secao
-
     def _criar_secao_arquivo(self):
         secao, layout = self._criar_secao("Arquivo do CAR")
         self.campo_arquivo = QLineEdit("Nenhum arquivo selecionado")
         self.campo_arquivo.setReadOnly(True)
-        botao_selecionar = QPushButton("Selecionar arquivo")
-        botao_selecionar.setEnabled(False)
-        botao_carregar = QPushButton("Carregar imóveis estaduais")
-        botao_carregar.clicked.connect(self._carregar_imoveis_estaduais)
         layout.addWidget(self.campo_arquivo)
-        layout.addWidget(botao_selecionar)
-        layout.addWidget(botao_carregar)
         layout.addWidget(self._criar_secao_consulta())
         return secao
 
@@ -5066,13 +4936,13 @@ class GeoCARPainel(QDockWidget):
                 valor.setClearButtonEnabled(False)
                 valor.setMinimumWidth(0)
                 valor.setSizePolicy(
-                    QSizePolicy.Policy.Expanding,
-                    QSizePolicy.Policy.Fixed,
+                    QSizePolicy.Expanding,
+                    QSizePolicy.Fixed,
                 )
             elif isinstance(valor, QLabel):
                 valor.setWordWrap(True)
                 valor.setTextInteractionFlags(
-                    Qt.TextInteractionFlag.TextSelectableByMouse
+                    Qt.TextSelectableByMouse
                 )
             linha.addWidget(nome)
             linha.addWidget(valor, 1)
@@ -5339,7 +5209,7 @@ class GeoCARPainel(QDockWidget):
         if isinstance(valor, (datetime, date)):
             return valor.strftime("%d/%m/%Y")
 
-        data = QDate.fromString(str(valor).strip(), Qt.DateFormat.ISODate)
+        data = QDate.fromString(str(valor).strip(), Qt.ISODate)
         if data.isValid():
             return data.toString("dd/MM/yyyy")
         return "Data inválida"
@@ -5383,9 +5253,11 @@ class GeoCARPainel(QDockWidget):
             self._destaque_parcelas_analise = None
         self._estado_destaque_analise.clear()
         for banda in self._destaques_confrontantes.values():
-            banda.reset(Qgis.GeometryType.Polygon)
+            banda.reset(QgsWkbTypes.PolygonGeometry)
             banda.hide()
-            banda.deleteLater()
+            cena = banda.scene()
+            if cena is not None:
+                cena.removeItem(banda)
         self._destaques_confrontantes.clear()
         self._estado_confrontantes.clear()
         self._analisador_confrontantes = None
@@ -5435,7 +5307,7 @@ class GeoCARPainel(QDockWidget):
         print("GeoCAR - SC: {}".format(mensagem))
         QMessageBox.warning(
             self,
-            "GeoRuralSC — Inteligência Territorial Rural",
+            "GeoRural — Inteligência Territorial Rural",
             mensagem,
         )
 
@@ -5466,14 +5338,7 @@ class GeoCARPainel(QDockWidget):
             return None
         return camada if camada_encontrada is camada else None
 
-    def _ao_selecionar_municipio(self, municipio):
-        if not municipio:
-            return
-        camada = self._camada_estadual_gerenciada()
-        if camada is not None:
-            self._aplicar_filtro_municipal(camada, municipio)
-
-    def _aplicar_filtro_municipal(self, camada, municipio):
+    def _aplicar_filtro_municipal(self, camada, municipio, expressao=None):
         campos = camada.fields()
         campos_necessarios = ("municipio", "ind_status", "des_condic")
         campos_ausentes = [
@@ -5489,7 +5354,8 @@ class GeoCARPainel(QDockWidget):
             return False
 
         valor_escapado = municipio.replace("'", "''")
-        expressao = '"municipio" = \'{}\''.format(valor_escapado)
+        if expressao is None:
+            expressao = '"municipio" = \'{}\''.format(valor_escapado)
         subset_anterior = camada.subsetString()
         if subset_anterior == expressao:
             filtro_aplicado = True
@@ -5586,7 +5452,7 @@ class GeoCARPainel(QDockWidget):
         condicao_aguardando = "aguardando análise".casefold()
 
         requisicao = QgsFeatureRequest()
-        requisicao.setFlags(Qgis.FeatureRequestFlag.NoGeometry)
+        requisicao.setFlags(QgsFeatureRequest.NoGeometry)
         requisicao.setSubsetOfAttributes(
             ["ind_status", "des_condic"],
             campos,
@@ -5634,7 +5500,7 @@ class GeoCARPainel(QDockWidget):
         canvas.setExtent(extensao)
         canvas.refresh()
 
-    def _carregar_imoveis_estaduais(self):
+    def _carregar_imoveis_estaduais(self, municipio=None, expressao=None):
         caminho = _CAMINHO_CAR_ESTADUAL
         if not os.path.isfile(caminho):
             self._mostrar_erro(
@@ -5690,16 +5556,16 @@ class GeoCARPainel(QDockWidget):
         self.iface.setActiveLayer(camada)
         self.campo_arquivo.setText(os.path.basename(caminho))
 
-        municipio = self.seletor_municipio.currentText()
+        municipio = municipio or self.seletor_municipio.currentText()
         if municipio:
-            self._aplicar_filtro_municipal(camada, municipio)
+            self._aplicar_filtro_municipal(camada, municipio, expressao)
         self._atualizar_controles_analise()
 
         print("GeoCAR - SC: imóveis estaduais carregados com sucesso.")
         if not simbologia_aplicada:
             QMessageBox.warning(
                 self,
-                "GeoRuralSC — Inteligência Territorial Rural",
+                "GeoRural — Inteligência Territorial Rural",
                 "Os imóveis foram carregados, mas a simbologia cadastral "
                 "não pôde ser aplicada. Consulte o Console Python do QGIS.",
             )
@@ -5746,7 +5612,7 @@ class GeoCARPainel(QDockWidget):
         layout = QVBoxLayout(rodape)
         layout.setContentsMargins(0, 8, 0, 0)
 
-        nome = QLabel("GeoRuralSC — Inteligência Territorial Rural")
+        nome = QLabel("GeoRural — Inteligência Territorial Rural")
         nome.setObjectName("rodapeGeoCAR")
         nome.setWordWrap(True)
         credito = QLabel("Desenvolvido por Eng. Letícia Nery")
@@ -5777,7 +5643,7 @@ def abrir_painel_geocar(iface):
     if painel is None:
         painel = GeoCARPainel(janela_principal)
         painel.destroyed.connect(_limpar_referencia_painel)
-        iface.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, painel)
+        iface.addDockWidget(Qt.RightDockWidgetArea, painel)
 
     painel.iface = iface
     painel._recuperar_camada_estadual()

@@ -13,7 +13,7 @@ _CAMINHO_SIGEF_PADRAO = os.path.abspath(
         "SC_SIGEF_PARCELAS.gpkg",
     )
 )
-_NOME_CAMADA_SIGEF = "SIGEF_PARCELAS_SC"
+_NOMES_CAMADA_SIGEF = ("SIGEF_PARCELAS", "SIGEF_PARCELAS_SC")
 
 
 def _normalizar_caminho(caminho):
@@ -66,7 +66,7 @@ def _corresponde_fonte(camada, caminho):
     return (
         caminho_camada == _normalizar_caminho(caminho)
         and nome_camada is not None
-        and nome_camada.casefold() == _NOME_CAMADA_SIGEF.casefold()
+        and nome_camada.upper() in _NOMES_CAMADA_SIGEF
     )
 
 
@@ -123,13 +123,11 @@ def carregar_camada_sigef(caminho=_CAMINHO_SIGEF_PADRAO):
             "está válida. Nenhuma duplicata foi criada.",
         )
 
-    fonte = "{}|layername={}".format(caminho, _NOME_CAMADA_SIGEF)
     try:
-        camada = QgsVectorLayer(
-            fonte,
-            _NOME_CAMADA_SIGEF,
-            "ogr",
-        )
+        for nome in _NOMES_CAMADA_SIGEF:
+            camada = QgsVectorLayer(f"{caminho}|layername={nome}", nome, "ogr")
+            if camada.isValid():
+                break
     except (RuntimeError, TypeError, ValueError) as erro:
         return _resultado(
             False,
@@ -140,8 +138,7 @@ def carregar_camada_sigef(caminho=_CAMINHO_SIGEF_PADRAO):
     if not camada.isValid():
         return _resultado(
             False,
-            "Não foi possível abrir a camada interna {} do GeoPackage."
-            .format(_NOME_CAMADA_SIGEF),
+            "Não foi possível abrir uma camada SIGEF do GeoPackage.",
         )
 
     try:

@@ -1,9 +1,9 @@
 
 <p align="center">
-  <img src="GeoRuralSC/icone_georuralsc.png" width="150" alt="GeoRuralSC">
+  <img src="GeoRuralSC/icone_georuralsc.png" width="150" alt="GeoRural">
 </p>
 
-<h1 align="center">GeoRuralSC</h1>
+<h1 align="center">GeoRural</h1>
 
 <h3 align="center">Inteligência Territorial Rural</h3>
 
@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Versão-1.0.2-A7CFA0">
+  <img src="https://img.shields.io/badge/Versão-1.0.6-A7CFA0">
   <img src="https://img.shields.io/badge/QGIS-3.44%2B-589632">
   <img src="https://img.shields.io/badge/Python-PyQGIS-3776AB">
   <img src="https://img.shields.io/badge/Licença-GPL--3.0-B5C13C">
@@ -23,7 +23,7 @@
 
 ## Sobre o projeto
 
-O **GeoRuralSC** é um complemento de código aberto desenvolvido para o QGIS, destinado à análise integrada de informações territoriais rurais no estado de Santa Catarina.
+O **GeoRural** é um complemento de código aberto desenvolvido para o QGIS para análise de informações territoriais rurais no Brasil. A aba **Estados** permite consultar municípios de todas as unidades da federação usando a malha municipal nacional do IBGE e bases CAR e SIGEF organizadas por UF.
 
 O projeto surgiu da necessidade de reunir diferentes bases geoespaciais em um único ambiente de trabalho, facilitando a consulta, a interpretação e a análise espacial de imóveis rurais.
 
@@ -67,7 +67,7 @@ Seu desenvolvimento integra as atividades acadêmicas do curso Técnico em Geopr
 
 ## Bases de dados
 
-O GeoRuralSC utiliza informações provenientes de bases institucionais.
+O GeoRural utiliza informações provenientes de bases institucionais. A cobertura da consulta por município depende da disponibilidade e da configuração das bases para a UF selecionada.
 
 | Instituição | Base de dados |
 | --- | --- |
@@ -81,7 +81,7 @@ O GeoRuralSC utiliza informações provenientes de bases institucionais.
 - [SIGEF — INCRA](https://sigef.incra.gov.br/)
 - [IBGE — Geociências](https://www.ibge.gov.br/geociencias.html)
 
-As bases geográficas não estão incluídas neste repositório e devem ser obtidas e configuradas pelo usuário.
+As bases geográficas não estão incluídas neste repositório e devem ser obtidas e configuradas pelo usuário. Use a malha municipal nacional do IBGE (`MUNICIPIOS_BR`, em EPSG:4674) e configure as bases CAR e SIGEF correspondentes às UFs que serão consultadas.
 
 ## Requisitos
 
@@ -98,9 +98,9 @@ Ambiente utilizado durante o desenvolvimento:
 
 O complemento encontra-se em fase experimental.
 
-A versão instalável será disponibilizada na seção [Releases](https://github.com/leticianery193/GeoRural-SC/releases), após os testes de distribuição.
+A versão instalável está disponível na seção [Releases](https://github.com/leticianery193/GeoRural-SC/releases).
 
-O procedimento previsto para instalação é:
+Para instalar:
 
 1. Baixar o arquivo ZIP instalável do GeoRuralSC.
 2. Abrir o QGIS.
@@ -112,15 +112,24 @@ O procedimento previsto para instalação é:
 
 ## Configuração das bases
 
-Após a instalação, utilize a opção de configuração das bases do GeoRuralSC para indicar os arquivos GeoPackage correspondentes.
+Após a instalação, abra **Complementos > GeoRuralSC > Configurar bases do GeoRuralSC** para selecionar os GeoPackages CAR e SIGEF e a malha municipal nacional do IBGE. A malha deve conter as camadas/campos esperados e estar em EPSG:4674.
 
-| Base | Nome esperado da camada |
-| --- | --- |
-| CAR | AREA_IMOVEL |
-| SIGEF | SIGEF_PARCELAS_SC |
-| IBGE | MUNICIPIOS_SC ou sc_municipios_2025 |
+| Base | Camada | Campos principais |
+| --- | --- | --- |
+| CAR | `AREA_IMOVEL` | `municipio`, `cod_imovel` |
+| SIGEF | `SIGEF_PARCELAS` | `parcela_codigo`, `status`, `municipio_id` |
+| IBGE nacional | `MUNICIPIOS_BR` | `CD_MUN`, `NM_MUN`, `CD_UF` (EPSG:4674) |
 
-A documentação detalhada de preparação das bases será complementada durante os testes de distribuição.
+Na aba **Estados**, selecione a UF e o município. Para carregar automaticamente as bases estaduais, configure uma pasta raiz com uma subpasta por sigla de UF e estes arquivos:
+
+```text
+<pasta-raiz>/
+  <UF>/
+    <UF>_AREA_IMOVEL.gpkg
+    <UF>_SIGEF_PARCELAS.gpkg
+```
+
+Cada GeoPackage CAR deve conter `AREA_IMOVEL`; o GeoPackage SIGEF deve conter `SIGEF_PARCELAS`. A camada SIGEF `SIGEF_PARCELAS_SC` também é aceita para compatibilidade com bases existentes. A consulta depende de dados e esquemas compatíveis para a UF escolhida.
 
 ## Estrutura do projeto
 
@@ -182,8 +191,7 @@ Os resultados não substituem procedimentos oficiais de certificação, levantam
 - [ ] Aprimoramento da documentação técnica.
 - [ ] Otimização do processamento de grandes bases.
 - [ ] Aprimoramento das análises espaciais.
-- [ ] Expansão da cobertura territorial.
-- [ ] Publicação no repositório oficial de complementos do QGIS.
+- [ ] Ampliação dos testes com bases estaduais de diferentes UFs.
 
 ## Contribuições
 
@@ -215,7 +223,7 @@ Este projeto é distribuído sob a licença GNU General Public License v3.0 (GPL
 ---
 
 <p align="center">
-  <strong>GeoRuralSC — Inteligência Territorial Rural</strong>
+  <strong>GeoRural — Inteligência Territorial Rural</strong>
 </p>
 
 <p align="center">

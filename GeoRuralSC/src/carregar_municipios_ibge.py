@@ -1,4 +1,3 @@
-from qgis.core import Qgis
 import json
 import os
 import unicodedata
@@ -150,7 +149,7 @@ def listar_municipios_ibge(camada):
     _validar_camada(camada)
     campos = camada.fields()
     requisicao = QgsFeatureRequest()
-    requisicao.setFlags(Qgis.FeatureRequestFlag.NoGeometry)
+    requisicao.setFlags(QgsFeatureRequest.NoGeometry)
     requisicao.setSubsetOfAttributes(list(_CAMPOS), campos)
 
     municipios = {}
@@ -168,10 +167,9 @@ def listar_municipios_ibge(camada):
                     codigo
                 )
             )
-        if uf != "42":
+        if len(uf) != 2 or codigo[:2] != uf:
             raise ValueError(
-                "A malha contém registro fora de Santa Catarina "
-                "(CD_UF={!r}).".format(uf)
+                "CD_MUN {} incompatível com CD_UF {!r}.".format(codigo, uf)
             )
         if not nome:
             raise ValueError(
@@ -183,11 +181,8 @@ def listar_municipios_ibge(camada):
             )
         municipios[codigo] = nome
 
-    if len(municipios) != 295:
-        raise ValueError(
-            "A malha IBGE deveria conter 295 municípios; foram "
-            "encontrados {}.".format(len(municipios))
-        )
+    if not municipios:
+        raise ValueError("A malha IBGE não contém municípios.")
 
     def chave_alfabetica(item):
         nome = item[1]

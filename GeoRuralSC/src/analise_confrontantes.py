@@ -154,13 +154,14 @@ def _crs_utm(geometria_4674, contexto):
         )
     zona = int((longitude + 180) // 6) + 1
     if latitude >= 0:
-        raise ValueError(
-            "A área de análise está ao norte do equador; não é possível "
-            "selecionar o SRC SIRGAS 2000 / UTM esperado para SC."
-        )
-    crs = QgsCoordinateReferenceSystem(
-        "EPSG:{}".format(31960 + zona)
-    )
+        if not 18 <= zona <= 22:
+            raise ValueError("O fuso norte está fora da cobertura SIRGAS 2000 do Brasil.")
+        codigo_epsg = 31954 + zona
+    else:
+        if not 17 <= zona <= 25:
+            raise ValueError("O fuso sul está fora da cobertura SIRGAS 2000 do Brasil.")
+        codigo_epsg = 31960 + zona
+    crs = QgsCoordinateReferenceSystem("EPSG:{}".format(codigo_epsg))
     if (
         not crs.isValid()
         or crs.isGeographic()

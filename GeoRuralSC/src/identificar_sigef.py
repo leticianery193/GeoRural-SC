@@ -1,4 +1,3 @@
-from qgis.core import Qgis
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QColor
 from qgis.core import QgsProject, QgsWkbTypes
@@ -21,7 +20,7 @@ class IdentificarSIGEF(QgsMapToolIdentify):
         self.ao_desativar = ao_desativar
         self.destaque = QgsRubberBand(
             canvas,
-            Qgis.GeometryType.Polygon,
+            QgsWkbTypes.PolygonGeometry,
         )
         self.destaque.setColor(QColor("#432307"))
         self.destaque.setFillColor(QColor(170, 210, 159, 90))
@@ -29,7 +28,7 @@ class IdentificarSIGEF(QgsMapToolIdentify):
         self.destaque.hide()
 
     def canvasReleaseEvent(self, evento):
-        if evento.button() != Qt.MouseButton.LeftButton:
+        if evento.button() != Qt.LeftButton:
             return
 
         self.limpar_destaque()
@@ -57,7 +56,7 @@ class IdentificarSIGEF(QgsMapToolIdentify):
                 evento.x(),
                 evento.y(),
                 [self.camada],
-                QgsMapToolIdentify.IdentifyMode.TopDownAll,
+                QgsMapToolIdentify.TopDownAll,
             )
             feicoes = [
                 resultado.mFeature
@@ -99,7 +98,7 @@ class IdentificarSIGEF(QgsMapToolIdentify):
                 )
 
     def limpar_destaque(self):
-        self.destaque.reset(Qgis.GeometryType.Polygon)
+        self.destaque.reset(QgsWkbTypes.PolygonGeometry)
         self.destaque.hide()
 
     def limpar_callbacks(self):
@@ -110,7 +109,9 @@ class IdentificarSIGEF(QgsMapToolIdentify):
     def liberar(self):
         self.limpar_destaque()
         self.limpar_callbacks()
-        self.destaque.deleteLater()
+        cena = self.destaque.scene()
+        if cena is not None:
+            cena.removeItem(self.destaque)
 
     def deactivate(self):
         self.limpar_destaque()

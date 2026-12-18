@@ -1,4 +1,3 @@
-from qgis.core import Qgis
 from qgis.core import (
     QgsCategorizedSymbolRenderer,
     QgsFillSymbol,
@@ -50,7 +49,7 @@ def aplicar_simbologia_sigef(camada):
 
     if not isinstance(camada, QgsVectorLayer) or not camada.isValid():
         raise ValueError("É necessária uma camada vetorial SIGEF válida.")
-    if camada.geometryType() != Qgis.GeometryType.Polygon:
+    if camada.geometryType() != QgsWkbTypes.PolygonGeometry:
         raise ValueError("A camada SIGEF precisa conter polígonos.")
 
     indice_status = camada.fields().indexFromName("status")

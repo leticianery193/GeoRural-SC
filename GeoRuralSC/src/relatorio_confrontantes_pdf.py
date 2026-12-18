@@ -58,7 +58,7 @@ _PADRAO_SET3 = (
     "horizontal",
     "vertical",
 )
-_FONTE_TITULO = QFont("Arial", 16, QFont.Weight.Bold)
+_FONTE_TITULO = QFont("Arial", 16, QFont.Bold)
 _FONTE_SUBTITULO = QFont("Arial", 9)
 _FONTE_TEXTO = QFont("Arial", 8)
 _FONTE_TABELA = QFont("Arial", 7)
@@ -200,13 +200,13 @@ def _adicionar_label(
     fonte=None,
     cor=None,
     fundo=None,
-    alinhamento_horizontal=Qt.AlignmentFlag.AlignLeft,
+    alinhamento_horizontal=Qt.AlignLeft,
     pagina=None,
     html_mode=False,
 ):
     label = QgsLayoutItemLabel(layout)
     if html_mode:
-        label.setMode(QgsLayoutItemLabel.Mode.ModeHtml)
+        label.setMode(QgsLayoutItemLabel.ModeHtml)
         texto = (
             '<div style="font-family:Arial; font-size:{}pt; color:{}; '
             'font-weight:{}; line-height:115%; white-space:normal;">'
@@ -221,7 +221,7 @@ def _adicionar_label(
     label.setFont(fonte or _FONTE_TEXTO)
     label.setFontColor(cor or _COR_TEXTO)
     label.setHAlign(alinhamento_horizontal)
-    label.setVAlign(Qt.AlignmentFlag.AlignVCenter)
+    label.setVAlign(Qt.AlignVCenter)
     label.setMargin(1.0)
     if fundo is not None:
         label.setBackgroundEnabled(True)
@@ -262,7 +262,7 @@ def _criar_camada_geometria(nome, geometria, crs, cor, padrao, origem=False):
         )
     if origem:
         cor_contorno = _COR_DESTAQUE_ORIGEM.name()
-        estilo = "no"
+        estilo = "solid"
         largura = "0.7"
     else:
         cor_contorno = cor.darker(155).name()
@@ -270,7 +270,7 @@ def _criar_camada_geometria(nome, geometria, crs, cor, padrao, origem=False):
         largura = "0.5"
     simbolo = {
         "color": (
-            "255,255,255,0"
+            "255,255,255,255"
             if origem
             else "{},{},{},105".format(
                 cor.red(),
@@ -291,7 +291,7 @@ def _criar_camada_geometria(nome, geometria, crs, cor, padrao, origem=False):
 
 def _criar_camada_rotulos(registros, crs):
     camada = QgsVectorLayer(
-        "Point?crs={}&field=numero:string".format(crs.authid()),
+        "MultiPolygon?crs={}&field=numero:string".format(crs.authid()),
         "Números dos confrontantes",
         "memory",
     )
@@ -301,11 +301,11 @@ def _criar_camada_rotulos(registros, crs):
     for numero, geometria in registros:
         if geometria is None or geometria.isNull() or geometria.isEmpty():
             continue
-        ponto = geometria.pointOnSurface()
-        if ponto.isNull() or ponto.isEmpty():
+        poligono = geometria.coerceToType(Qgis.WkbType.MultiPolygon)
+        if not poligono:
             continue
         feicao = QgsFeature(camada.fields())
-        feicao.setGeometry(ponto)
+        feicao.setGeometry(poligono[0])
         feicao.setAttribute("numero", "{:02d}".format(numero))
         feicoes.append(feicao)
     if feicoes:
@@ -316,15 +316,16 @@ def _criar_camada_rotulos(registros, crs):
     configuracao = QgsPalLayerSettings()
     configuracao.fieldName = "numero"
     configuracao.isExpression = False
-    configuracao.displayAll = True
+    configuracao.placement = Qgis.LabelPlacement.Horizontal
+    configuracao.fitInPolygonOnly = True
     configuracao.obstacle = False
     formato = QgsTextFormat()
-    formato.setFont(QFont("Arial", 9, QFont.Weight.Bold))
+    formato.setFont(QFont("Arial", 9, QFont.Bold))
     formato.setSize(9)
     formato.setColor(QColor("#1F2933"))
     contorno = QgsTextBufferSettings()
     contorno.setEnabled(True)
-    contorno.setSize(1.1)
+    contorno.setSize(0.65)
     contorno.setColor(QColor("#FFFFFF"))
     formato.setBuffer(contorno)
     configuracao.setFormat(formato)
@@ -370,15 +371,16 @@ def _crs_mapa_sirgas_utm(origem, projeto):
     latitude = ponto.y()
     if not (-180 <= longitude <= 180 and -80 <= latitude <= 84):
         raise ValueError("A origem está fora da área suportada por UTM.")
-    if latitude >= 0:
-        raise ValueError(
-            "A origem está ao norte do equador; não é possível selecionar "
-            "o SRC SIRGAS 2000 / UTM esperado para Santa Catarina."
-        )
     zona = int((longitude + 180) // 6) + 1
-    crs_destino = QgsCoordinateReferenceSystem(
-        "EPSG:{}".format(31960 + zona)
-    )
+    if latitude >= 0:
+        if not 18 <= zona <= 22:
+            raise ValueError("O fuso norte está fora da cobertura SIRGAS 2000 do Brasil.")
+        codigo_epsg = 31954 + zona
+    else:
+        if not 17 <= zona <= 25:
+            raise ValueError("O fuso sul está fora da cobertura SIRGAS 2000 do Brasil.")
+        codigo_epsg = 31960 + zona
+    crs_destino = QgsCoordinateReferenceSystem("EPSG:{}".format(codigo_epsg))
     if (
         not crs_destino.isValid()
         or crs_destino.isGeographic()
@@ -392,7 +394,7 @@ def _preparar_geometrias(preparados, origem, projeto):
     crs_destino = _crs_mapa_sirgas_utm(origem, projeto)
 
     camadas = []
-    pontos_rotulo = []
+    areas_rotulo = []
     extensao = None
     transformacoes = {}
 
@@ -471,10 +473,13 @@ def _preparar_geometrias(preparados, origem, projeto):
         )
         registro["geometria_mapa"] = geometria
         camadas.append(camada)
-        pontos_rotulo.append((registro["numero"], geometria))
+        area_visivel = geometria
+        if geometria.intersects(geometria_origem):
+            area_visivel = geometria.difference(geometria_origem)
+        areas_rotulo.append((registro["numero"], area_visivel))
         extensao.combineExtentWith(geometria.boundingBox())
 
-    camada_rotulos = _criar_camada_rotulos(pontos_rotulo, crs_destino)
+    camada_rotulos = _criar_camada_rotulos(areas_rotulo, crs_destino)
     camadas.insert(0, camada_rotulos)
     if extensao.isEmpty():
         raise ValueError("Não foi possível calcular a extensão do mapa.")
@@ -505,7 +510,7 @@ def _adicionar_cabecalho(layout, projeto, numero, total_paginas, titulo, pagina)
         7,
         277,
         10,
-        QFont("Arial", 15, QFont.Weight.Bold),
+        QFont("Arial", 15, QFont.Bold),
         pagina=pagina,
     )
     nome_projeto = _nome_projeto_amigavel(projeto)
@@ -555,12 +560,12 @@ def _adicionar_legenda(layout, preparados, crs, pagina):
         46,
         65,
         8,
-        QFont("Arial", 10, QFont.Weight.Bold),
+        QFont("Arial", 10, QFont.Bold),
         pagina=pagina,
     )
     _adicionar_label(
         layout,
-        "Origem — contorno escuro",
+        "Imóvel analisado — branco com contorno escuro",
         222,
         56,
         65,
@@ -580,7 +585,8 @@ def _adicionar_legenda(layout, preparados, crs, pagina):
     )
     y = 77
     max_itens = 12
-    for registro in preparados[:max_itens]:
+    mapeados = [registro for registro in preparados if "geometria_mapa" in registro]
+    for registro in mapeados[:max_itens]:
         _adicionar_label(
             layout,
             registro["rotulo_numero"],
@@ -588,18 +594,15 @@ def _adicionar_legenda(layout, preparados, crs, pagina):
             y,
             12,
             7,
-            QFont("Arial", 7, QFont.Weight.Bold),
+            QFont("Arial", 7, QFont.Bold),
             fundo=registro["cor"],
             pagina=pagina,
-            alinhamento_horizontal=Qt.AlignmentFlag.AlignHCenter,
+            alinhamento_horizontal=Qt.AlignHCenter,
         )
         item = registro["item"]
         identificador = _texto(item.get("identificador"), "")
-        identificador = textwrap.shorten(
-            identificador,
-            width=24,
-            placeholder="…",
-        )
+        if len(identificador) > 24:
+            identificador = identificador[:10] + "…" + identificador[-10:]
         _adicionar_label(
             layout,
             "{} — {}".format(_texto(item.get("fonte")), identificador),
@@ -611,25 +614,27 @@ def _adicionar_legenda(layout, preparados, crs, pagina):
             pagina=pagina,
         )
         y += 8
-    if len(preparados) > max_itens:
+    if mapeados:
+        nota = "Os números do mapa correspondem à tabela. Rótulos sem espaço foram omitidos."
+        if len(mapeados) > max_itens:
+            nota += " A tabela reúne todos os resultados."
         _adicionar_label(
             layout,
-            "Demais números e cores estão identificados na tabela.",
+            nota,
             222,
             y,
             65,
             13,
             QFont("Arial", 6),
             pagina=pagina,
-            html_mode=True,
         )
 def _adicionar_escala_e_norte(layout, mapa, pagina):
     norte = QgsLayoutItemLabel(layout)
     norte.setText("N\n↑")
-    norte.setFont(QFont("Arial", 12, QFont.Weight.Bold))
+    norte.setFont(QFont("Arial", 12, QFont.Bold))
     norte.setFontColor(_COR_TEXTO)
-    norte.setHAlign(Qt.AlignmentFlag.AlignHCenter)
-    norte.setVAlign(Qt.AlignmentFlag.AlignVCenter)
+    norte.setHAlign(Qt.AlignHCenter)
+    norte.setVAlign(Qt.AlignVCenter)
     norte.setMargin(1)
     norte.setBackgroundEnabled(True)
     norte.setBackgroundColor(QColor(255, 255, 255, 220))
@@ -836,7 +841,7 @@ def _adicionar_tabela_resultados(
             y_inicio,
             largura,
             altura_cabecalho,
-            QFont("Arial", 7, QFont.Weight.Bold),
+            QFont("Arial", 7, QFont.Bold),
             QColor("#FFFFFF"),
             QColor("#394A52"),
             pagina=pagina,
@@ -898,7 +903,7 @@ def _adicionar_identificadores(
         29,
         277,
         9,
-        QFont("Arial", 10, QFont.Weight.Bold),
+        QFont("Arial", 10, QFont.Bold),
         pagina=pagina,
     )
     y = 39
@@ -950,7 +955,7 @@ def _adicionar_identificadores(
             y,
             277,
             9,
-            QFont("Arial", 10, QFont.Weight.Bold),
+            QFont("Arial", 10, QFont.Bold),
             pagina=pagina,
         )
         y += 12
@@ -1104,7 +1109,7 @@ def _paginar_detalhes(segmentos):
 def _adicionar_metodologia(layout, resultado, crs, pagina, y):
     texto = (
         "<b>Fontes e metodologia</b><br>"
-        "GeoPackage CAR AREA_IMOVEL e SIGEF_PARCELAS_SC, conforme as "
+        "GeoPackages CAR e SIGEF, conforme as "
         "fontes locais consultadas. CRS do mapa: {}. CRS dos dados: {}. "
         "CRS métrico informado pelo motor: {}. Tolerância: {}.<br>"
         "<b>Limitações</b><br>"
@@ -1192,7 +1197,7 @@ def gerar_relatorio_confrontantes_pdf(
         projeto,
         1,
         total_paginas,
-        "GeoRuralSC — Análise de Confrontantes",
+        "GeoRural — Análise de Confrontantes",
         pagina_inicial,
     )
     atributos_origem = origem.get("atributos") or {}
@@ -1264,9 +1269,9 @@ def gerar_relatorio_confrontantes_pdf(
             pagina_atual,
             total_paginas,
             (
-                "GeoRuralSC — Resumo e resultados"
+                "GeoRural — Resumo e resultados"
                 if primeiro
-                else "GeoRuralSC — Resultados (continuação)"
+                else "GeoRural — Resultados (continuação)"
             ),
             pagina,
         )
@@ -1287,7 +1292,7 @@ def gerar_relatorio_confrontantes_pdf(
                 28,
                 277,
                 8,
-                QFont("Arial", 10, QFont.Weight.Bold),
+                QFont("Arial", 10, QFont.Bold),
                 pagina=pagina,
             )
         _adicionar_tabela_resultados(
@@ -1325,7 +1330,7 @@ def gerar_relatorio_confrontantes_pdf(
             projeto,
             pagina_atual,
             total_paginas,
-            "GeoRuralSC — Identificação complementar",
+            "GeoRural — Identificação complementar",
             pagina,
         )
         _adicionar_identificadores(
@@ -1348,12 +1353,12 @@ def gerar_relatorio_confrontantes_pdf(
     configuracoes.forceVectorOutput = False
     configuracoes.textRenderFormat = Qgis.TextRenderFormat.AlwaysText
     resultado_exportacao = exportador.exportToPdf(caminho, configuracoes)
-    if resultado_exportacao != QgsLayoutExporter.ExportResult.Success:
+    if resultado_exportacao != QgsLayoutExporter.Success:
         mensagens = {
-            QgsLayoutExporter.ExportResult.FileError: "erro ao gravar o arquivo",
-            QgsLayoutExporter.ExportResult.MemoryError: "memória insuficiente",
-            QgsLayoutExporter.ExportResult.PrintError: "erro ao renderizar o layout",
-            QgsLayoutExporter.ExportResult.SvgLayerError: "erro ao renderizar camadas",
+            QgsLayoutExporter.FileError: "erro ao gravar o arquivo",
+            QgsLayoutExporter.MemoryError: "memória insuficiente",
+            QgsLayoutExporter.PrintError: "erro ao renderizar o layout",
+            QgsLayoutExporter.SvgLayerError: "erro ao renderizar camadas",
         }
         raise RuntimeError(
             "A exportação PDF falhou: {} (código {}).".format(

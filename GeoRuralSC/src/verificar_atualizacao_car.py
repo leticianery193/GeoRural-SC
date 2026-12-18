@@ -1,16 +1,17 @@
+
 import importlib.util
 import os
 import re
 import socket
 from datetime import datetime, timedelta, timezone
-from urllib.error import HTTPError, URLError
 from http.client import HTTPSConnection, HTTPException
 
 
-_URL_ATUALIZACAO = (
-    "https://consulta.car.gov.br/api/theme/latest-update"
-    "?theme=AREA_IMOVEL"
+_HOST_ATUALIZACAO = "consulta.car.gov.br"
+_CAMINHO_ATUALIZACAO = (
+    "/api/theme/latest-update?theme=AREA_IMOVEL"
 )
+
 _PADRAO_TIMESTAMP = re.compile(r"^[0-9]+$")
 _TIMEOUT_PADRAO = 10
 _TAMANHO_MAXIMO_RESPOSTA = 128
@@ -71,24 +72,41 @@ def _resultado(
 
 
 def _consultar_data_portal(timeout):
-    # HTTPS com host fixo, validação TLS padrão e sem seguir redirecionamentos.
-    conexao = HTTPSConnection("consulta.car.gov.br", timeout=timeout)
+    """Consulta exclusivamente o servidor oficial do CAR via HTTPS."""
+
+    conexao = HTTPSConnection(
+        _HOST_ATUALIZACAO,
+        timeout=timeout,
+    )
+
     try:
         conexao.request(
-            "GET", "/api/theme/latest-update?theme=AREA_IMOVEL",
+            "GET",
+            _CAMINHO_ATUALIZACAO,
             headers={"Accept": "application/json"},
         )
-        with conexao.getresponse() as resposta:
-            if resposta.status != 200:
-                raise ValueError(
-                    "O portal respondeu com HTTP {}.".format(resposta.status)
+
+        resposta = conexao.getresponse()
+
+        if resposta.status != 200:
+            raise HTTPException(
+                "O portal respondeu com HTTP {} {}.".format(
+                    resposta.status,
+                    resposta.reason,
                 )
-            conteudo = resposta.read(_TAMANHO_MAXIMO_RESPOSTA + 1)
+            )
+
+        conteudo = resposta.read(
+            _TAMANHO_MAXIMO_RESPOSTA + 1
+        )
+
     finally:
         conexao.close()
 
     if len(conteudo) > _TAMANHO_MAXIMO_RESPOSTA:
-        raise ValueError("A resposta do portal excedeu o tamanho esperado.")
+        raise ValueError(
+            "A resposta do portal excedeu o tamanho esperado."
+        )
 
     try:
         texto = conteudo.decode("ascii").strip()
@@ -104,15 +122,20 @@ def _consultar_data_portal(timeout):
         )
 
     timestamp_ms = int(texto)
+
     if timestamp_ms <= 0:
-        raise ValueError("O timestamp retornado não é positivo.")
+        raise ValueError(
+            "O timestamp retornado não é positivo."
+        )
 
     segundos, milissegundos = divmod(timestamp_ms, 1000)
+
     try:
         data_hora = datetime.fromtimestamp(
             segundos,
             tz=timezone.utc,
         ) + timedelta(milliseconds=milissegundos)
+
     except (OverflowError, OSError, ValueError) as erro:
         raise ValueError(
             "O timestamp do portal está fora do intervalo suportado."
@@ -136,21 +159,21 @@ def verificar_atualizacao(timeout=_TIMEOUT_PADRAO):
 
     try:
         data_hora_portal = _consultar_data_portal(timeout)
-    except HTTPError as erro:
+
+    except HTTPException as erro:
         return _resultado(
             "erro",
-            "Falha HTTP ao consultar o portal: {} {}.".format(
-                erro.code,
-                erro.reason,
-            ),
+            "Falha HTTP ao consultar o portal: {}.".format(erro),
         )
-    except (URLError, TimeoutError, socket.timeout, OSError, HTTPException) as erro:
+
+    except (TimeoutError, socket.timeout, OSError) as erro:
         return _resultado(
             "erro",
             "Falha de rede ou timeout ao consultar o portal: {}.".format(
                 erro
             ),
         )
+
     except ValueError as erro:
         return _resultado(
             "erro",
@@ -158,10 +181,12 @@ def verificar_atualizacao(timeout=_TIMEOUT_PADRAO):
         )
 
     data_portal = data_hora_portal.date()
+
     try:
         ler_manifesto = _obter_leitor_manifesto()
         manifesto = ler_manifesto()
         data_registrada = manifesto["official_update_date"]
+
     except (ImportError, OSError, ValueError, KeyError, TypeError) as erro:
         return _resultado(
             "erro",
@@ -185,6 +210,7 @@ def verificar_atualizacao(timeout=_TIMEOUT_PADRAO):
             data_registrada,
             "%Y-%m-%d",
         ).date()
+
     except (TypeError, ValueError) as erro:
         return _resultado(
             "erro",

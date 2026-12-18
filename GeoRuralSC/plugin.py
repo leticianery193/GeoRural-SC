@@ -1,4 +1,3 @@
-from qgis.core import Qgis
 import os
 
 from qgis.PyQt.QtGui import QIcon
@@ -9,9 +8,9 @@ from qgis.core import QgsSettings, QgsVectorLayer, QgsWkbTypes
 _CHAVE_BASE = "GeoRuralSC/bases/{}"
 _CAMADAS = {
     "car": ("AREA_IMOVEL", ("municipio", "cod_imovel")),
-    "sigef": ("SIGEF_PARCELAS_SC", ("parcela_codigo", "status", "municipio_id")),
+    "sigef": ("SIGEF_PARCELAS", ("parcela_codigo", "status", "municipio_id")),
 }
-_CAMADAS_MUNICIPIOS = ("MUNICIPIOS_SC", "sc_municipios_2025")
+_CAMADAS_MUNICIPIOS = ("MUNICIPIOS_BR", "MUNICIPIOS_SC", "sc_municipios_2025")
 _CAMPOS_MUNICIPIOS = ("CD_MUN", "NM_MUN", "CD_UF")
 
 
@@ -30,33 +29,33 @@ class GeoRuralSCPlugin:
         )
         self.action = QAction(
             icone,
-            "Abrir GeoRuralSC — Inteligência Territorial Rural",
+            "Abrir GeoRural — Inteligência Territorial Rural",
             self.iface.mainWindow(),
         )
         self.action.triggered.connect(self.abrir_painel)
-        self.iface.addPluginToMenu("GeoRuralSC", self.action)
-        self.toolbar = self.iface.addToolBar("GeoRuralSC")
+        self.iface.addPluginToMenu("GeoRural", self.action)
+        self.toolbar = self.iface.addToolBar("GeoRural")
         self.toolbar.setObjectName("GeoRuralSCToolBar")
         self.toolbar.addAction(self.action)
 
         self.action_configurar = QAction(
-            "Configurar bases do GeoRuralSC…",
+            "Configurar bases do GeoRural…",
             self.iface.mainWindow(),
         )
         self.action_configurar.triggered.connect(self.configurar_bases)
-        self.iface.addPluginToMenu("GeoRuralSC", self.action_configurar)
+        self.iface.addPluginToMenu("GeoRural", self.action_configurar)
 
     def unload(self):
         if self.action is not None:
             self.action.triggered.disconnect(self.abrir_painel)
-            self.iface.removePluginMenu("GeoRuralSC", self.action)
+            self.iface.removePluginMenu("GeoRural", self.action)
             if self.toolbar is not None:
                 self.toolbar.removeAction(self.action)
             self.action.deleteLater()
             self.action = None
         if self.action_configurar is not None:
             self.action_configurar.triggered.disconnect(self.configurar_bases)
-            self.iface.removePluginMenu("GeoRuralSC", self.action_configurar)
+            self.iface.removePluginMenu("GeoRural", self.action_configurar)
             self.action_configurar.deleteLater()
             self.action_configurar = None
         if self.toolbar is not None:
@@ -92,7 +91,7 @@ class GeoRuralSCPlugin:
                 "A camada '{}' não contém os campos necessários: {}."
                 .format(nome_camada, ", ".join(ausentes))
             )
-        if poligonal and camada.geometryType() != Qgis.GeometryType.Polygon:
+        if poligonal and camada.geometryType() != QgsWkbTypes.PolygonGeometry:
             raise ValueError(
                 "A camada '{}' precisa conter geometrias poligonais."
                 .format(nome_camada)
@@ -102,12 +101,12 @@ class GeoRuralSCPlugin:
     def _validar_base(self, chave, caminho):
         if chave in _CAMADAS:
             nome_camada, campos = _CAMADAS[chave]
-            self._validar_camada(
-                caminho,
-                nome_camada,
-                campos,
-                poligonal=True,
-            )
+            try:
+                self._validar_camada(caminho, nome_camada, campos, poligonal=True)
+            except ValueError:
+                if chave != "sigef":
+                    raise
+                self._validar_camada(caminho, "SIGEF_PARCELAS_SC", campos, poligonal=True)
             return ""
 
         erro_municipios = None
@@ -128,7 +127,7 @@ class GeoRuralSCPlugin:
 
         raise ValueError(
             "Nenhuma das camadas municipais esperadas "
-            "(MUNICIPIOS_SC ou sc_municipios_2025) foi validada. {}"
+            "(MUNICIPIOS_BR, MUNICIPIOS_SC ou sc_municipios_2025) foi validada. {}"
             .format(erro_municipios)
         )
 
@@ -144,7 +143,7 @@ class GeoRuralSCPlugin:
     def configurar_bases(self):
         itens = (
             ("car", "Selecione o GeoPackage CAR (camada AREA_IMOVEL)"),
-            ("sigef", "Selecione o GeoPackage SIGEF (camada SIGEF_PARCELAS_SC)"),
+            ("sigef", "Selecione o GeoPackage SIGEF"),
             ("municipios", "Selecione o GeoPackage da malha municipal IBGE"),
         )
         try:
@@ -164,16 +163,16 @@ class GeoRuralSCPlugin:
                     if validada:
                         resposta = QMessageBox.question(
                             self.iface.mainWindow(),
-                            "GeoRuralSC — fonte já configurada",
+                            "GeoRural — fonte já configurada",
                             "A fonte de {} já está configurada e válida:\n{}\n\n"
                             "Deseja reutilizá-la?".format(
                                 chave.upper(),
                                 caminho_atual,
                             ),
-                            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                            QMessageBox.StandardButton.Yes,
+                            QMessageBox.Yes | QMessageBox.No,
+                            QMessageBox.Yes,
                         )
-                        if resposta == QMessageBox.StandardButton.Yes:
+                        if resposta == QMessageBox.Yes:
                             caminho = caminho_atual
                         else:
                             caminho = self._selecionar_arquivo(
@@ -205,14 +204,14 @@ class GeoRuralSCPlugin:
         except (OSError, ValueError) as erro:
             QMessageBox.critical(
                 self.iface.mainWindow(),
-                "GeoRuralSC — configuração inválida",
+                "GeoRural — configuração inválida",
                 str(erro),
             )
             return
 
         QMessageBox.information(
             self.iface.mainWindow(),
-            "GeoRuralSC",
+            "GeoRural",
             "As três bases foram validadas e salvas para as próximas sessões.",
         )
 
@@ -228,9 +227,9 @@ class GeoRuralSCPlugin:
         ):
             QMessageBox.information(
                 self.iface.mainWindow(),
-                "GeoRuralSC — bases necessárias",
+                "GeoRural — bases necessárias",
                 "Configure os GeoPackages CAR, SIGEF e municípios no menu "
-                "Complementos > GeoRuralSC antes de abrir o painel.",
+                "Complementos > GeoRural antes de abrir o painel.",
             )
             return
 
